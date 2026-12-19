@@ -1,0 +1,44 @@
+# ESP-IDF build artifacts & local/generated configs
+build/
+sdkconfig
+sdkconfig.old
+sdkconfig.ci
+sdkconfig.local
+managed_components/
+dependencies.lock
+compile_commands.json
+
+# Keep project defaults, partition table, and generated font pack tracked
+!sdkconfig.defaults
+!partitions.csv
+!main/jp_fonts.bin
+
+# Local secrets & credentials (never commit)
+.env
+.env.*
+*.secret
+*.key
+*.pem
+credentials.json
+token.json
+secrets.h
+wifi_secrets.h
+
+# Python cache & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editor & OS temporary files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+*.bak
+*.orig
+*.log
+*.tmp

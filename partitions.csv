@@ -1,0 +1,9 @@
+# ESP-IDF Partition Table (16MB Flash, ES3C40P: Matter Controller + LVGL v9 + 4MB EPDF v2 JP Fonts)
+# Name,           Type, SubType,  Offset,   Size,     Flags
+esp_secure_cert,  0x3F, ,         0xD000,   0x2000,   encrypted
+nvs,              data, nvs,      0x10000,  0x10000,
+nvs_keys,         data, nvs_keys, 0x20000,  0x1000,   encrypted
+phy_init,         data, phy,      0x21000,  0x1000,
+fctry,            data, nvs,      0x22000,  0x6000,
+factory,          app,  factory,  0x30000,  0x500000,
+fonts,            data, 0x40,     0x530000, 0x400000,

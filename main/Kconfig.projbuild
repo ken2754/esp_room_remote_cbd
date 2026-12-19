@@ -1,0 +1,61 @@
+menu "Room Remote (ES3C40P) Configuration"
+
+    menu "Wi-Fi Settings"
+        config SONOS_REMOTE_WIFI_SSID
+            string "Default Wi-Fi SSID"
+            default ""
+            help
+                Optional fallback Wi-Fi SSID used if no credentials are saved in NVS.
+                Leave empty to configure Wi-Fi directly on the ES3C40P touchscreen.
+
+        config SONOS_REMOTE_WIFI_PASSWORD
+            string "Default Wi-Fi Password"
+            default ""
+            help
+                Optional fallback Wi-Fi password used if no credentials are saved in NVS.
+    endmenu
+
+    menu "Display & Touch (LCDWIKI ES3C40P)"
+        config ROOM_REMOTE_LCD_SPI_CLK_MHZ
+            int "ST7796S SPI clock frequency (MHz)"
+            default 40
+            range 10 80
+            help
+                40 MHz is the recommended default for reliable DMA operation with Wi-Fi/BLE and PSRAM.
+
+        config ROOM_REMOTE_LCD_INVERT_COLOR
+            bool "Enable ST7796S IPS color inversion"
+            default y
+            help
+                ES3C40P 4.0-inch IPS panel requires hardware color inversion enabled.
+
+        config ROOM_REMOTE_LCD_BGR_ORDER
+            bool "Use BGR color element order (ST7796S)"
+            default y
+            help
+                ES3C40P ST7796S uses BGR subpixel order. Disable if red and blue appear swapped.
+    endmenu
+
+    menu "UI & Control Defaults"
+        config SONOS_REMOTE_VOL_STEP
+            int "Volume step per +/- tap"
+            default 2
+            range 1 10
+
+        config SONOS_REMOTE_SLEEP_SEC
+            int "Display auto-dim / sleep timeout (seconds, 0 to disable)"
+            default 45
+            range 0 600
+
+        config ROOM_REMOTE_ACTIVE_BRIGHTNESS
+            int "Default active backlight brightness (%)"
+            default 85
+            range 10 100
+
+        config ROOM_REMOTE_PLAY_BRIGHTNESS
+            int "Default playback-dim backlight brightness (%)"
+            default 20
+            range 0 100
+    endmenu
+
+endmenu
