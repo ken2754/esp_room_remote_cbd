@@ -47,7 +47,9 @@ ui_tab_t ui_manager_get_active_tab(void);
 const app_state_snapshot_t *ui_manager_get_snapshot(void);
 void ui_manager_open_room_modal(void);
 void ui_manager_close_room_modal(void);
+bool ui_manager_is_room_modal_open(void);
 void ui_manager_set_dim_preview(bool active, uint8_t pct);
+void ui_manager_set_nav_visible(bool visible);
 void ui_manager_show_toast_lvgl(const char *msg);
 void ui_manager_apply_rotation_async(uint8_t rot);
 
@@ -95,6 +97,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h);
 void ui_plugs_destroy(void);
 void ui_plugs_update(const app_state_snapshot_t *snap, bool force);
 void ui_plugs_cancel_holds(void);
+bool ui_plugs_is_point_on_hold_btn(int x, int y);
 void ui_plugs_on_matter_event(matter_plug_slot_t slot,
                               matter_plug_cmd_t cmd,
                               matter_plug_evt_t evt);
@@ -106,6 +109,9 @@ void ui_settings_create(lv_obj_t *parent, int w, int h);
 void ui_settings_destroy(void);
 void ui_settings_update(const app_state_snapshot_t *snap, bool force);
 void ui_settings_open_wifi_page(void);
+int  ui_settings_get_subpage(void);
+void ui_settings_set_subpage(int page);
+bool ui_settings_has_modal_open(void);
 
 #ifdef __cplusplus
 }

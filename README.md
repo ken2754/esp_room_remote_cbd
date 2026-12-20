@@ -39,19 +39,30 @@ A persistent 4-tab bottom dock navigates between views (first boot with no saved
 
 1. **`Playing` (Now Playing)**:
    - Edge-to-edge full-screen album artwork with adaptive Portrait (`320×480`) and Landscape (`480×320`) layouts.
-   - Tap the top Room pill to switch rooms, toggle `GRP/SOLO` volume, or rescan; tap the center artwork to toggle unobstructed ambient view.
+   - Tap the top Room pill to switch rooms (2-column grid in landscape), toggle `GRP/SOLO` volume, or rescan; tap the center artwork to toggle unobstructed ambient view (**immediately hides the bottom navigation bar** too).
    - **Auto-Dim / Sleep**: After `sleep_sec` idle while playing, smoothly fades PWM to `play_brightness` and switches to pure full-screen artwork + minimal title/artist overlay (`DISP_DIM`, no numeric volume text). When paused/stopped, turns backlight off (`DISP_OFF`). The **first waking touch is absorbed** until release so underlying buttons are never triggered.
 2. **`Favs` (Sonos Favorites)**: Scrollable `56 px` touch list of Sonos Favorites (`FV:2`) with active highlight and refresh button.
-3. **`Plugs` (Smart Plugs)**:
-   - **Card 1 — Node 1 (Mac Pro)**: Single amber-badged **`HOLD 1s → POWER ON`** button only.
-   - **Card 2 — Node 2 (Circulator)**: Separate **`ON (Hold 1s)`** and **`OFF (Hold 1s)`** buttons + live ECHONET Lite AC state badge.
-   - All buttons require `>= 1000 ms` continuous press (animated 20 ms progress fill, scroll-chain locked to resist finger jitter, slide-out/defocus cancels, `1500 ms` post-fire cooldown).
-4. **`Setup` (Standalone Settings)**:
+3. **`Plugs` (Smart Plugs)** — zero-scroll layout (side-by-side 2 columns in landscape, stacked 2 rows in portrait):
+   - **Card 1 — Node 1 (Mac Pro)**: Amber-badged **`ON ONLY`** card with a single **`ON`** button.
+   - **Card 2 — Node 2 (Circulator)**: Separate **`ON`** and **`OFF`** buttons + live ECHONET Lite AC state badge.
+   - All buttons require `>= 1000 ms` continuous press (animated 20 ms progress fill, slide-out/defocus cancels, `1500 ms` post-fire cooldown). Starting a swipe gesture cancels any active hold immediately.
+4. **`Setup` (Standalone Settings)** — zero-scroll layouts (2 columns in landscape, compact 1 column in portrait; only the dynamic Wi-Fi AP list scrolls when crowded):
    - **Wi-Fi**: Async AP scan, UTF-8 SSID list, on-screen password keyboard, live connect & NVS save (with rollback on failure), Forget Wi-Fi, and optional `RoomRemote-Setup` SoftAP portal toggle.
    - **Sonos**: Room selector, Rescan, Group/Solo volume, Volume step (`1–10`), Shuffle.
-   - **Display**: 4-way rotation (`0°/90°/180°/270°`, instant relayout & artwork resize), Active Brightness (`10–100%`), Playback Dim (`0–100%` with live drag preview), Auto-Sleep (`Off / 15s / 30s / 45s / 60s / 2m / 5m`).
+   - **Display**: 4-way rotation (`0°/90°/180°/270°`, instant relayout & artwork resize), Active Brightness (`10–100%`), Playback Dim (`0–100%` with live drag preview), Auto-Sleep (`Off / 15s / 30s / 45s / 60s / 2m / 5m` in 2×4 grid in landscape).
    - **Plugs & AC**: Node 1/Node 2 pairing info and custom **IPv4 Numeric Keypad** for ECHONET Lite AC IP.
    - **Info**: Wi-Fi/IP/RSSI/MAC, Sonos status, free internal SRAM & PSRAM, artwork cache stats, Matter/AC status, and uptime.
+
+### Touch Gestures
+
+- **Horizontal Swipe (X-axis)**: Cycles through the entire UI as a loop:
+  `Playing ↔ Favs ↔ Plugs ↔ Setup (Wi-Fi ↔ Sonos ↔ Disp ↔ Plugs ↔ Info) ↔ Playing`
+  (Swiping right from `Playing` jumps directly to `Setup → Info`; swiping left from `Info` returns to `Playing`.)
+- **Vertical Drag (Y-axis)**:
+  - **While Playing**: Adjusts **Sonos Volume** (damped to **±20% max** across the full screen height in both portrait and landscape to prevent accidental loud spikes).
+  - **While Stopped / Paused**: Adjusts **Active Brightness** (`10–100%`, persisted to NVS on release).
+  - Automatically disabled on scrollable list screens (`Favs`, `Setup → Wi-Fi`) and inside modals/sliders/switches/keyboards.
+  - On `Plugs`, starting a drag cancels any in-progress 1 s hold immediately so gestures take priority safely.
 
 ---
 

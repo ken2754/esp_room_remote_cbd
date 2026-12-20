@@ -2,6 +2,7 @@
 #include "ui_internal.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
@@ -58,6 +59,7 @@ static lv_obj_t *s_room_list = NULL;
 static lv_obj_t *s_room_grp_sw = NULL;
 
 static lv_timer_t *s_sync_timer = NULL;
+static lv_timer_t *s_gest_timer = NULL;
 
 static ui_tab_t s_active_tab = UI_TAB_NOW_PLAYING;
 static bool s_dim_ui_active = false;
@@ -180,13 +182,17 @@ static void populate_room_modal_list(void)
         return;
     }
 
+    int w = 320, h = 480;
+    display_drv_get_res(&w, &h);
+    bool landscape = (w > h);
+
     for (int i = 0; i < s_snap.room_count; i++) {
         const sonos_room_t *r = &s_snap.rooms[i];
         bool active = (i == s_snap.active_room_idx);
 
         lv_obj_t *row = lv_button_create(s_room_list);
-        lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, 50);
+        lv_obj_set_width(row, landscape ? LV_PCT(48) : LV_PCT(100));
+        lv_obj_set_height(row, 46);
         lv_obj_set_style_radius(row, 10, 0);
         lv_obj_set_style_bg_color(row, active ? UI_COL_ACCENT_DARK : UI_COL_SURFACE_ALT, 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
@@ -236,6 +242,7 @@ void ui_manager_open_room_modal(void)
 
     int w = 320, h = 480;
     display_drv_get_res(&w, &h);
+    bool landscape = (w > h);
 
     s_room_modal = lv_obj_create(s_root_scr);
     ui_style_clean_container(s_room_modal);
@@ -245,8 +252,8 @@ void ui_manager_open_room_modal(void)
     lv_obj_set_style_bg_opa(s_room_modal, LV_OPA_70, 0);
     lv_obj_remove_flag(s_room_modal, LV_OBJ_FLAG_SCROLLABLE);
 
-    int card_w = (w > 360) ? 360 : (w - 24);
-    int card_h = (h > 400) ? 370 : (h - 28);
+    int card_w = landscape ? (w - 32) : (w - 24);
+    int card_h = landscape ? (h - 24) : 370;
 
     lv_obj_t *card = lv_obj_create(s_room_modal);
     ui_style_card(card);
@@ -320,13 +327,17 @@ void ui_manager_open_room_modal(void)
     lv_obj_set_style_bg_color(s_room_grp_sw, UI_COL_ACCENT, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_room_grp_sw, on_room_grp_switch, LV_EVENT_VALUE_CHANGED, NULL);
 
-    /* Scrollable Room List */
+    /* Room List (2-column wrap in landscape, 1-column in portrait) */
     s_room_list = lv_obj_create(card);
     ui_style_clean_container(s_room_list);
     lv_obj_set_width(s_room_list, LV_PCT(100));
     lv_obj_set_flex_grow(s_room_list, 1);
-    lv_obj_set_flex_flow(s_room_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_flow(s_room_list, landscape ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_room_list, 6, 0);
+    if (landscape) {
+        lv_obj_set_style_pad_column(s_room_list, 8, 0);
+        lv_obj_set_flex_align(s_room_list, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    }
     lv_obj_set_scroll_dir(s_room_list, LV_DIR_VER);
 
     populate_room_modal_list();
@@ -344,6 +355,11 @@ void ui_manager_close_room_modal(void)
         s_room_list = NULL;
         s_room_grp_sw = NULL;
     }
+}
+
+bool ui_manager_is_room_modal_open(void)
+{
+    return (s_room_modal != NULL);
 }
 
 /* =========================================================================
@@ -407,10 +423,24 @@ void ui_manager_switch_tab(ui_tab_t tab)
     }
 
     if (s_nav_bar && !s_dim_ui_active) {
+        lv_obj_remove_flag(s_nav_bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_nav_bar);
     }
     if (s_toast_box) {
         lv_obj_move_foreground(s_toast_box);
+    }
+}
+
+void ui_manager_set_nav_visible(bool visible)
+{
+    if (!s_nav_bar) {
+        return;
+    }
+    if (visible && !s_dim_ui_active) {
+        lv_obj_remove_flag(s_nav_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(s_nav_bar);
+    } else {
+        lv_obj_add_flag(s_nav_bar, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -812,6 +842,217 @@ void ui_manager_apply_rotation_async(uint8_t rot)
     lv_async_call(apply_rotation_async_cb, NULL);
 }
 
+/* =========================================================================
+ * Global Touch Gesture Controller (Y-drag Volume/Brightness, X-drag Loop Nav)
+ * ========================================================================= */
+#define GESTURE_LOCK_PX         22
+#define GESTURE_SWIPE_X_PX      56
+#define GESTURE_RING_COUNT      8  /* 0=Playing, 1=Favs, 2=Plugs, 3..7=Setup[Wi-Fi..Info] */
+
+typedef enum {
+    GEST_AXIS_NONE = 0,
+    GEST_AXIS_X,
+    GEST_AXIS_Y,
+} gesture_axis_t;
+
+static lv_point_t     s_gest_start = {0, 0};
+static gesture_axis_t s_gest_axis = GEST_AXIS_NONE;
+static bool           s_gest_was_pressed = false;
+static bool           s_gest_suppressed = false;
+static bool           s_gest_y_suppressed = false;
+static bool           s_gest_x_fired = false;
+static bool           s_gest_is_playing = false;
+static int            s_gest_start_vol = 0;
+static int            s_gest_start_bri = 85;
+static int            s_gest_last_vol = -1;
+static int            s_gest_last_bri = -1;
+
+static int get_nav_ring_index(void)
+{
+    if (s_active_tab == UI_TAB_SETTINGS) {
+        int sub = ui_settings_get_subpage();
+        if (sub < 0) sub = 0;
+        if (sub > 4) sub = 4;
+        return 3 + sub;
+    }
+    return (int)s_active_tab;
+}
+
+static void step_nav_ring(int delta)
+{
+    int cur = get_nav_ring_index();
+    int next = (cur + delta) % GESTURE_RING_COUNT;
+    if (next < 0) {
+        next += GESTURE_RING_COUNT;
+    }
+
+    ESP_LOGI(TAG, "Gesture X swipe: ring %d -> %d (delta=%d)", cur, next, delta);
+
+    if (next < 3) {
+        ui_manager_switch_tab((ui_tab_t)next);
+    } else {
+        int sub = next - 3;
+        if (s_active_tab != UI_TAB_SETTINGS) {
+            ui_manager_switch_tab(UI_TAB_SETTINGS);
+        }
+        ui_settings_set_subpage(sub);
+    }
+}
+
+static void classify_touch_target(lv_obj_t *obj, bool *suppress_all, bool *suppress_y)
+{
+    lv_obj_t *cur = obj;
+    for (int depth = 0; cur && depth < 8; depth++, cur = lv_obj_get_parent(cur)) {
+        if (lv_obj_check_type(cur, &lv_slider_class) ||
+            lv_obj_check_type(cur, &lv_switch_class) ||
+            lv_obj_check_type(cur, &lv_keyboard_class)) {
+            *suppress_all = true;
+            return;
+        }
+        if (lv_obj_has_flag(cur, LV_OBJ_FLAG_SCROLLABLE) &&
+            (lv_obj_get_scroll_dir(cur) & LV_DIR_VER)) {
+            *suppress_y = true;
+        }
+    }
+}
+
+/* Note: LVGL v9 does NOT send LV_EVENT_PRESSING to lv_indev event callbacks!
+ * Poll indev state/point directly on a 25 ms LVGL timer so X/Y drags work
+ * reliably across every screen and widget. */
+static void gesture_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    lv_indev_t *indev = display_drv_get_indev();
+    if (!indev) {
+        return;
+    }
+
+    bool pressed = (lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED);
+    lv_point_t pt = {0, 0};
+    lv_indev_get_point(indev, &pt);
+
+    if (pressed && !s_gest_was_pressed) {
+        /* Touch-down edge */
+        s_gest_was_pressed = true;
+        s_gest_start = pt;
+        s_gest_axis = GEST_AXIS_NONE;
+        s_gest_suppressed = false;
+        s_gest_y_suppressed = false;
+        s_gest_x_fired = false;
+        s_gest_last_vol = -1;
+        s_gest_last_bri = -1;
+
+        if (display_drv_get_power_state() != DISP_NORMAL ||
+            ui_manager_is_room_modal_open() ||
+            ui_settings_has_modal_open()) {
+            s_gest_suppressed = true;
+            return;
+        }
+
+        /* Disable Y-drag gesture on scrollable list screens so vertical scrolling never conflicts */
+        if (s_active_tab == UI_TAB_FAVORITES ||
+            (s_active_tab == UI_TAB_SETTINGS && ui_settings_get_subpage() == 0 /* SET_PAGE_WIFI */)) {
+            s_gest_y_suppressed = true;
+        }
+
+        lv_obj_t *act = lv_indev_get_active_obj();
+        classify_touch_target(act, &s_gest_suppressed, &s_gest_y_suppressed);
+        if (s_gest_suppressed) {
+            return;
+        }
+
+        s_gest_is_playing = (s_snap.now_playing.state == SONOS_STATE_PLAYING);
+        s_gest_start_vol = s_snap.display_volume;
+        s_gest_start_bri = app_config_get_active_brightness();
+    } else if (pressed && s_gest_was_pressed) {
+        /* Dragging */
+        if (s_gest_suppressed || s_gest_x_fired) {
+            return;
+        }
+
+        int dx = pt.x - s_gest_start.x;
+        int dy = pt.y - s_gest_start.y;
+        int adx = abs(dx);
+        int ady = abs(dy);
+
+        if (s_gest_axis == GEST_AXIS_NONE) {
+            if (adx >= GESTURE_LOCK_PX && adx * 10 > ady * 13) {
+                s_gest_axis = GEST_AXIS_X;
+                if (s_active_tab == UI_TAB_PLUGS) {
+                    ui_plugs_cancel_holds();
+                }
+            } else if (!s_gest_y_suppressed && ady >= GESTURE_LOCK_PX && ady * 10 > adx * 13) {
+                s_gest_axis = GEST_AXIS_Y;
+                if (s_active_tab == UI_TAB_PLUGS) {
+                    ui_plugs_cancel_holds();
+                }
+                lv_obj_t *act = lv_indev_get_active_obj();
+                if (act) {
+                    lv_obj_remove_state(act, LV_STATE_PRESSED);
+                }
+            } else {
+                return;
+            }
+        }
+
+        if (s_gest_axis == GEST_AXIS_X) {
+            if (adx >= GESTURE_SWIPE_X_PX) {
+                s_gest_x_fired = true;
+                if (s_active_tab == UI_TAB_PLUGS) {
+                    ui_plugs_cancel_holds();
+                }
+                lv_obj_t *act = lv_indev_get_active_obj();
+                if (act) {
+                    lv_obj_remove_state(act, LV_STATE_PRESSED);
+                }
+                lv_indev_wait_release(indev);
+                step_nav_ring(dx < 0 ? 1 : -1);
+            }
+        } else if (s_gest_axis == GEST_AXIS_Y) {
+            int disp_w = 320, disp_h = 480;
+            display_drv_get_res(&disp_w, &disp_h);
+            if (disp_h < 100) disp_h = 320;
+            char hud[32];
+            if (s_gest_is_playing) {
+                /* Limit max volume delta to +/-20% across full screen height in both orientations */
+                int delta_vol = ((-dy) * 20) / disp_h;
+                int vol = s_gest_start_vol + delta_vol;
+                if (vol < 0) vol = 0;
+                if (vol > 100) vol = 100;
+                if (vol != s_gest_last_vol) {
+                    s_gest_last_vol = vol;
+                    app_controller_cmd_set_volume(vol);
+                    snprintf(hud, sizeof(hud), LV_SYMBOL_VOLUME_MAX " Vol: %d%%", vol);
+                    ui_manager_show_toast_lvgl(hud);
+                }
+            } else {
+                int delta_bri = (-dy) / 2;
+                int bri = s_gest_start_bri + delta_bri;
+                if (bri < 10) bri = 10;
+                if (bri > 100) bri = 100;
+                if (bri != s_gest_last_bri) {
+                    s_gest_last_bri = bri;
+                    display_drv_set_backlight_pct((uint8_t)bri, false);
+                    snprintf(hud, sizeof(hud), LV_SYMBOL_EYE_OPEN " Bri: %d%%", bri);
+                    ui_manager_show_toast_lvgl(hud);
+                }
+            }
+        }
+    } else if (!pressed && s_gest_was_pressed) {
+        /* Touch-up edge */
+        if (s_gest_axis == GEST_AXIS_Y && !s_gest_is_playing && s_gest_last_bri >= 10) {
+            app_config_set_active_brightness(s_gest_last_bri);
+        }
+        s_gest_was_pressed = false;
+        s_gest_axis = GEST_AXIS_NONE;
+        s_gest_suppressed = false;
+        s_gest_y_suppressed = false;
+        s_gest_x_fired = false;
+        s_gest_last_vol = -1;
+        s_gest_last_bri = -1;
+    }
+}
+
 esp_err_t ui_manager_init(void)
 {
     display_drv_set_wake_cb(on_display_wake_cb, NULL);
@@ -828,6 +1069,8 @@ esp_err_t ui_manager_init(void)
 
     s_root_scr = lv_screen_active();
     build_root_layout();
+
+    s_gest_timer = lv_timer_create(gesture_timer_cb, 25, NULL);
 
     /* First-boot convenience: if no Wi-Fi credentials exist, jump straight to Wi-Fi Setup */
     if (!app_config_has_wifi_creds()) {

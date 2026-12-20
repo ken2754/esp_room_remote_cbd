@@ -111,8 +111,9 @@ static lv_obj_t *s_ip_disp_lbl = NULL;
 static lv_obj_t *s_ip_err_lbl = NULL;
 static char s_ip_buf[APP_CONFIG_AC_IP_MAX_LEN] = {0};
 
-/* System Info widget */
-static lv_obj_t *s_info_lbl = NULL;
+/* System Info widgets (2-column in landscape, 1-column in portrait) */
+static lv_obj_t *s_info_left_lbl = NULL;
+static lv_obj_t *s_info_right_lbl = NULL;
 
 /* =========================================================================
  * Background FreeRTOS Tasks (Wi-Fi Scan & Live Connect)
@@ -463,7 +464,9 @@ static void populate_wifi_ap_list(void)
 
     if (count == 0) {
         lv_obj_t *lbl = lv_label_create(s_wifi_ap_list);
-        lv_label_set_text(lbl, "Tap 'Scan' to find 2.4 GHz Wi-Fi networks");
+        lv_obj_set_width(lbl, LV_PCT(100));
+        lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(lbl, "Tap 'Scan' to find\n2.4 GHz Wi-Fi networks");
         lv_obj_set_style_text_font(lbl, lv_jp_font_16(), 0);
         lv_obj_set_style_text_color(lbl, UI_COL_TEXT_DIM, 0);
         lv_obj_set_style_pad_top(lbl, 8, 0);
@@ -482,7 +485,7 @@ static void populate_wifi_ap_list(void)
 
         lv_obj_t *row = lv_button_create(s_wifi_ap_list);
         lv_obj_set_width(row, LV_PCT(100));
-        lv_obj_set_height(row, 48);
+        lv_obj_set_height(row, 44);
         lv_obj_set_style_radius(row, 10, 0);
         lv_obj_set_style_bg_color(row, active ? UI_COL_TEAL_DARK : UI_COL_SURFACE_ALT, 0);
         lv_obj_set_style_border_width(row, active ? 1 : 0, 0);
@@ -924,16 +927,38 @@ static lv_obj_t *make_setting_row(lv_obj_t *parent, const char *label_txt)
     return row;
 }
 
-static void build_wifi_subpage(lv_obj_t *p)
+static lv_obj_t *make_col_container(lv_obj_t *parent, int grow_pct)
 {
+    lv_obj_t *col = lv_obj_create(parent);
+    ui_style_clean_container(col);
+    lv_obj_set_height(col, LV_PCT(100));
+    lv_obj_set_flex_grow(col, grow_pct);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(col, 6, 0);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    return col;
+}
+
+static void build_wifi_subpage(lv_obj_t *p, bool landscape)
+{
+    lv_obj_t *left = p;
+    lv_obj_t *right = p;
+    if (landscape) {
+        lv_obj_set_flex_flow(p, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(p, 8, 0);
+        lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+        left = make_col_container(p, 42);
+        right = make_col_container(p, 58);
+    }
+
     /* Status & Action Card */
-    lv_obj_t *card = lv_obj_create(p);
+    lv_obj_t *card = lv_obj_create(left);
     ui_style_card(card);
     lv_obj_set_width(card, LV_PCT(100));
     lv_obj_set_height(card, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(card, 10, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(card, 8, 0);
+    lv_obj_set_style_pad_row(card, 6, 0);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
     s_wifi_status_lbl = lv_label_create(card);
@@ -945,34 +970,34 @@ static void build_wifi_subpage(lv_obj_t *p)
     lv_obj_t *btn_row = lv_obj_create(card);
     ui_style_clean_container(btn_row);
     lv_obj_set_width(btn_row, LV_PCT(100));
-    lv_obj_set_height(btn_row, 38);
+    lv_obj_set_height(btn_row, 36);
     lv_obj_set_flex_flow(btn_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(btn_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(btn_row, 8, 0);
+    lv_obj_set_style_pad_column(btn_row, 6, 0);
 
     s_wifi_scan_btn = lv_button_create(btn_row);
     lv_obj_set_flex_grow(s_wifi_scan_btn, 1);
-    lv_obj_set_height(s_wifi_scan_btn, 36);
+    lv_obj_set_height(s_wifi_scan_btn, 34);
     lv_obj_set_style_radius(s_wifi_scan_btn, 8, 0);
     lv_obj_set_style_bg_color(s_wifi_scan_btn, UI_COL_ACCENT, 0);
     lv_obj_set_style_shadow_width(s_wifi_scan_btn, 0, 0);
     lv_obj_add_event_cb(s_wifi_scan_btn, on_wifi_scan_click, LV_EVENT_CLICKED, NULL);
     lv_obj_t *sl = lv_label_create(s_wifi_scan_btn);
-    lv_label_set_text(sl, LV_SYMBOL_REFRESH " Scan Networks");
+    lv_label_set_text(sl, LV_SYMBOL_REFRESH " Scan");
     lv_obj_set_style_text_font(sl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(sl, UI_COL_BG, 0);
     lv_obj_center(sl);
 
     s_wifi_scan_spin = lv_spinner_create(btn_row);
     lv_spinner_set_anim_params(s_wifi_scan_spin, 900, 200);
-    lv_obj_set_size(s_wifi_scan_spin, 26, 26);
+    lv_obj_set_size(s_wifi_scan_spin, 24, 24);
     lv_obj_set_style_arc_width(s_wifi_scan_spin, 3, LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(s_wifi_scan_spin, 3, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_wifi_scan_spin, UI_COL_ACCENT, LV_PART_INDICATOR);
     lv_obj_add_flag(s_wifi_scan_spin, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *btn_fgt = lv_button_create(btn_row);
-    lv_obj_set_size(btn_fgt, 78, 36);
+    lv_obj_set_size(btn_fgt, 70, 34);
     lv_obj_set_style_radius(btn_fgt, 8, 0);
     lv_obj_set_style_bg_color(btn_fgt, UI_COL_CORAL_DARK, 0);
     lv_obj_set_style_border_width(btn_fgt, 1, 0);
@@ -986,44 +1011,64 @@ static void build_wifi_subpage(lv_obj_t *p)
     lv_obj_center(fl);
 
     /* Optional SoftAP Web Portal Toggle */
-    lv_obj_t *prow = make_setting_row(p, "SoftAP Setup Portal");
+    lv_obj_t *prow = make_setting_row(left, "SoftAP Portal");
+    lv_obj_set_style_pad_ver(prow, 8, 0);
     s_portal_sw = lv_switch_create(prow);
-    lv_obj_set_size(s_portal_sw, 48, 26);
+    lv_obj_set_size(s_portal_sw, 46, 24);
     lv_obj_set_style_bg_color(s_portal_sw, UI_COL_ACCENT, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_portal_sw, on_portal_switch, LV_EVENT_VALUE_CHANGED, NULL);
 
-    s_portal_info_lbl = lv_label_create(p);
+    s_portal_info_lbl = lv_label_create(left);
     lv_obj_set_width(s_portal_info_lbl, LV_PCT(100));
     lv_label_set_text(s_portal_info_lbl, "");
     lv_obj_set_style_text_font(s_portal_info_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_portal_info_lbl, UI_COL_AMBER, 0);
     lv_obj_add_flag(s_portal_info_lbl, LV_OBJ_FLAG_HIDDEN);
 
-    /* Scanned AP List */
-    s_wifi_ap_list = lv_obj_create(p);
+    /* Scanned AP List (scrollable only if AP count exceeds height) */
+    s_wifi_ap_list = lv_obj_create(right);
     ui_style_clean_container(s_wifi_ap_list);
     lv_obj_set_width(s_wifi_ap_list, LV_PCT(100));
-    lv_obj_set_height(s_wifi_ap_list, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(s_wifi_ap_list, 1);
     lv_obj_set_flex_flow(s_wifi_ap_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_wifi_ap_list, 6, 0);
-    lv_obj_remove_flag(s_wifi_ap_list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(s_wifi_ap_list, LV_DIR_VER);
+    if (!landscape) {
+        lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     populate_wifi_ap_list();
 }
 
-static void build_sonos_subpage(lv_obj_t *p)
+static void build_sonos_subpage(lv_obj_t *p, bool landscape)
 {
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *left = p;
+    lv_obj_t *right = p;
+    if (landscape) {
+        lv_obj_set_flex_flow(p, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(p, 8, 0);
+        left = make_col_container(p, 1);
+        right = make_col_container(p, 1);
+    }
+
     /* Active Room Card */
-    lv_obj_t *rcard = lv_obj_create(p);
+    lv_obj_t *rcard = lv_obj_create(left);
     ui_style_card(rcard);
     lv_obj_set_width(rcard, LV_PCT(100));
-    lv_obj_set_height(rcard, LV_SIZE_CONTENT);
+    if (landscape) {
+        lv_obj_set_flex_grow(rcard, 1);
+        lv_obj_set_flex_align(rcard, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    } else {
+        lv_obj_set_height(rcard, LV_SIZE_CONTENT);
+    }
     lv_obj_set_style_pad_all(rcard, 12, 0);
     lv_obj_set_flex_flow(rcard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(rcard, 8, 0);
+    lv_obj_set_style_pad_row(rcard, 10, 0);
     lv_obj_remove_flag(rcard, LV_OBJ_FLAG_SCROLLABLE);
 
     s_sonos_room_lbl = lv_label_create(rcard);
+    lv_obj_set_width(s_sonos_room_lbl, LV_PCT(100));
     lv_label_set_text(s_sonos_room_lbl, "Active Room: --");
     lv_obj_set_style_text_font(s_sonos_room_lbl, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(s_sonos_room_lbl, UI_COL_TEXT, 0);
@@ -1031,13 +1076,13 @@ static void build_sonos_subpage(lv_obj_t *p)
     lv_obj_t *rbtns = lv_obj_create(rcard);
     ui_style_clean_container(rbtns);
     lv_obj_set_width(rbtns, LV_PCT(100));
-    lv_obj_set_height(rbtns, 38);
+    lv_obj_set_height(rbtns, 40);
     lv_obj_set_flex_flow(rbtns, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(rbtns, 8, 0);
 
     lv_obj_t *b_sel = lv_button_create(rbtns);
     lv_obj_set_flex_grow(b_sel, 1);
-    lv_obj_set_height(b_sel, 36);
+    lv_obj_set_height(b_sel, 38);
     lv_obj_set_style_radius(b_sel, 8, 0);
     lv_obj_set_style_bg_color(b_sel, UI_COL_ACCENT, 0);
     lv_obj_set_style_shadow_width(b_sel, 0, 0);
@@ -1049,7 +1094,7 @@ static void build_sonos_subpage(lv_obj_t *p)
     lv_obj_center(bsl);
 
     lv_obj_t *b_res = lv_button_create(rbtns);
-    lv_obj_set_size(b_res, 96, 36);
+    lv_obj_set_size(b_res, 86, 38);
     lv_obj_set_style_radius(b_res, 8, 0);
     lv_obj_set_style_bg_color(b_res, UI_COL_SURFACE_ALT, 0);
     lv_obj_set_style_shadow_width(b_res, 0, 0);
@@ -1061,20 +1106,20 @@ static void build_sonos_subpage(lv_obj_t *p)
     lv_obj_center(brl);
 
     /* Group Volume Switch */
-    lv_obj_t *g_row = make_setting_row(p, "Group Volume");
+    lv_obj_t *g_row = make_setting_row(right, "Group Volume");
     s_sonos_grp_sw = lv_switch_create(g_row);
     lv_obj_set_size(s_sonos_grp_sw, 48, 26);
     lv_obj_set_style_bg_color(s_sonos_grp_sw, UI_COL_ACCENT, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_sonos_grp_sw, on_sonos_grp_sw, LV_EVENT_VALUE_CHANGED, NULL);
 
     /* Volume Step Stepper */
-    lv_obj_t *st_row = make_setting_row(p, "Volume Step");
+    lv_obj_t *st_row = make_setting_row(right, landscape ? "Volume\nStep" : "Volume Step");
     lv_obj_t *stp = lv_obj_create(st_row);
     ui_style_clean_container(stp);
     lv_obj_set_size(stp, LV_SIZE_CONTENT, 34);
     lv_obj_set_flex_flow(stp, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(stp, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(stp, 8, 0);
+    lv_obj_set_style_pad_column(stp, 4, 0);
 
     lv_obj_t *bm = lv_button_create(stp);
     lv_obj_set_size(bm, 34, 34);
@@ -1090,7 +1135,7 @@ static void build_sonos_subpage(lv_obj_t *p)
     char sbuf[16];
     snprintf(sbuf, sizeof(sbuf), "%d%%", app_config_get_vol_step());
     lv_label_set_text(s_sonos_step_lbl, sbuf);
-    lv_obj_set_width(s_sonos_step_lbl, 40);
+    lv_obj_set_width(s_sonos_step_lbl, 38);
     lv_obj_set_style_text_align(s_sonos_step_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(s_sonos_step_lbl, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(s_sonos_step_lbl, UI_COL_TEXT, 0);
@@ -1106,23 +1151,40 @@ static void build_sonos_subpage(lv_obj_t *p)
     lv_obj_center(bpl);
 
     /* Shuffle Switch */
-    lv_obj_t *sh_row = make_setting_row(p, "Playlist Shuffle");
+    lv_obj_t *sh_row = make_setting_row(right, "Shuffle");
     s_sonos_shuf_sw = lv_switch_create(sh_row);
     lv_obj_set_size(s_sonos_shuf_sw, 48, 26);
     lv_obj_set_style_bg_color(s_sonos_shuf_sw, UI_COL_ACCENT, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(s_sonos_shuf_sw, on_sonos_shuf_sw, LV_EVENT_VALUE_CHANGED, NULL);
+
+    if (landscape) {
+        lv_obj_set_flex_grow(g_row, 1);
+        lv_obj_set_flex_grow(st_row, 1);
+        lv_obj_set_flex_grow(sh_row, 1);
+    }
 }
 
-static void build_display_subpage(lv_obj_t *p)
+static void build_display_subpage(lv_obj_t *p, bool landscape)
 {
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *left = p;
+    lv_obj_t *right = p;
+    if (landscape) {
+        lv_obj_set_flex_flow(p, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(p, 8, 0);
+        left = make_col_container(p, 1);
+        right = make_col_container(p, 1);
+    }
+
     /* Orientation 0/90/180/270 */
-    lv_obj_t *rcard = lv_obj_create(p);
+    lv_obj_t *rcard = lv_obj_create(left);
     ui_style_card(rcard);
     lv_obj_set_width(rcard, LV_PCT(100));
     lv_obj_set_height(rcard, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(rcard, 12, 0);
+    lv_obj_set_style_pad_hor(rcard, 10, 0);
+    lv_obj_set_style_pad_ver(rcard, 8, 0);
     lv_obj_set_flex_flow(rcard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(rcard, 8, 0);
+    lv_obj_set_style_pad_row(rcard, 6, 0);
     lv_obj_remove_flag(rcard, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *rlbl = lv_label_create(rcard);
@@ -1133,17 +1195,18 @@ static void build_display_subpage(lv_obj_t *p)
     lv_obj_t *rrow = lv_obj_create(rcard);
     ui_style_clean_container(rrow);
     lv_obj_set_width(rrow, LV_PCT(100));
-    lv_obj_set_height(rrow, 38);
+    lv_obj_set_height(rrow, 34);
     lv_obj_set_flex_flow(rrow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(rrow, 6, 0);
+    lv_obj_set_style_pad_column(rrow, 5, 0);
 
     static const char *const k_rots[4] = { "0°", "90°", "180°", "270°" };
     uint8_t cur_rot = display_drv_get_rotation();
     for (int i = 0; i < 4; i++) {
         lv_obj_t *b = lv_button_create(rrow);
         lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_height(b, 36);
+        lv_obj_set_height(b, 34);
         lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_set_style_bg_color(b, (cur_rot == i) ? UI_COL_ACCENT : UI_COL_SURFACE_ALT, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_add_event_cb(b, on_rot_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -1157,13 +1220,18 @@ static void build_display_subpage(lv_obj_t *p)
     }
 
     /* Active Brightness Slider (10..100%) */
-    lv_obj_t *acard = lv_obj_create(p);
+    lv_obj_t *acard = lv_obj_create(right);
     ui_style_card(acard);
     lv_obj_set_width(acard, LV_PCT(100));
     lv_obj_set_height(acard, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(acard, 12, 0);
+    if (landscape) {
+        lv_obj_set_flex_grow(acard, 1);
+        lv_obj_set_flex_align(acard, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
+    lv_obj_set_style_pad_hor(acard, 12, 0);
+    lv_obj_set_style_pad_ver(acard, 8, 0);
     lv_obj_set_flex_flow(acard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(acard, 8, 0);
+    lv_obj_set_style_pad_row(acard, 6, 0);
     lv_obj_remove_flag(acard, LV_OBJ_FLAG_SCROLLABLE);
 
     int act_bri = app_config_get_active_brightness();
@@ -1175,7 +1243,7 @@ static void build_display_subpage(lv_obj_t *p)
     lv_obj_set_flex_align(ahdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *al1 = lv_label_create(ahdr);
-    lv_label_set_text(al1, "Active Brightness");
+    lv_label_set_text(al1, "Brightness");
     lv_obj_set_style_text_font(al1, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(al1, UI_COL_TEXT, 0);
 
@@ -1194,13 +1262,18 @@ static void build_display_subpage(lv_obj_t *p)
     lv_obj_add_event_cb(s_act_bri_slider, on_act_bri_event, LV_EVENT_ALL, NULL);
 
     /* Playback Dim Brightness Slider (0..100% with live preview) */
-    lv_obj_t *dcard = lv_obj_create(p);
+    lv_obj_t *dcard = lv_obj_create(right);
     ui_style_card(dcard);
     lv_obj_set_width(dcard, LV_PCT(100));
     lv_obj_set_height(dcard, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(dcard, 12, 0);
+    if (landscape) {
+        lv_obj_set_flex_grow(dcard, 1);
+        lv_obj_set_flex_align(dcard, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    }
+    lv_obj_set_style_pad_hor(dcard, 12, 0);
+    lv_obj_set_style_pad_ver(dcard, 8, 0);
     lv_obj_set_flex_flow(dcard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(dcard, 8, 0);
+    lv_obj_set_style_pad_row(dcard, 6, 0);
     lv_obj_remove_flag(dcard, LV_OBJ_FLAG_SCROLLABLE);
 
     int dim_bri = app_config_get_play_brightness();
@@ -1212,7 +1285,7 @@ static void build_display_subpage(lv_obj_t *p)
     lv_obj_set_flex_align(dhdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *dl1 = lv_label_create(dhdr);
-    lv_label_set_text(dl1, "Playback Dim (hold to preview)");
+    lv_label_set_text(dl1, "Dim Level");
     lv_obj_set_style_text_font(dl1, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(dl1, UI_COL_TEXT, 0);
 
@@ -1231,17 +1304,21 @@ static void build_display_subpage(lv_obj_t *p)
     lv_obj_add_event_cb(s_dim_bri_slider, on_dim_bri_event, LV_EVENT_ALL, NULL);
 
     /* Auto-Sleep Timeout */
-    lv_obj_t *scard = lv_obj_create(p);
+    lv_obj_t *scard = lv_obj_create(left);
     ui_style_card(scard);
     lv_obj_set_width(scard, LV_PCT(100));
     lv_obj_set_height(scard, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(scard, 12, 0);
+    if (landscape) {
+        lv_obj_set_flex_grow(scard, 1);
+    }
+    lv_obj_set_style_pad_hor(scard, 10, 0);
+    lv_obj_set_style_pad_ver(scard, 8, 0);
     lv_obj_set_flex_flow(scard, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(scard, 8, 0);
+    lv_obj_set_style_pad_row(scard, 6, 0);
     lv_obj_remove_flag(scard, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *slbl = lv_label_create(scard);
-    lv_label_set_text(slbl, "Auto-Dim / Sleep Timeout");
+    lv_label_set_text(slbl, "Auto-Sleep");
     lv_obj_set_style_text_font(slbl, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(slbl, UI_COL_TEXT, 0);
 
@@ -1249,76 +1326,141 @@ static void build_display_subpage(lv_obj_t *p)
     ui_style_clean_container(sgrid);
     lv_obj_set_width(sgrid, LV_PCT(100));
     lv_obj_set_height(sgrid, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(sgrid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_row(sgrid, 6, 0);
-    lv_obj_set_style_pad_column(sgrid, 6, 0);
+    if (landscape) {
+        /* Explicit 2-row x 4-col grid so '5m' never wraps to a 3rd row */
+        lv_obj_set_flex_flow(sgrid, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(sgrid, 6, 0);
 
-    for (int i = 0; i < 7; i++) {
-        lv_obj_t *b = lv_button_create(sgrid);
-        lv_obj_set_size(b, 62, 34);
-        lv_obj_set_style_radius(b, 8, 0);
-        lv_obj_set_style_shadow_width(b, 0, 0);
-        lv_obj_add_event_cb(b, on_sleep_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)k_sleep_opts[i]);
+        lv_obj_t *row_top = lv_obj_create(sgrid);
+        ui_style_clean_container(row_top);
+        lv_obj_set_width(row_top, LV_PCT(100));
+        lv_obj_set_height(row_top, 32);
+        lv_obj_set_flex_flow(row_top, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(row_top, 4, 0);
 
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, k_sleep_names[i]);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
-        lv_obj_center(l);
-        s_sleep_btns[i] = b;
+        lv_obj_t *row_bot = lv_obj_create(sgrid);
+        ui_style_clean_container(row_bot);
+        lv_obj_set_width(row_bot, LV_PCT(100));
+        lv_obj_set_height(row_bot, 32);
+        lv_obj_set_flex_flow(row_bot, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(row_bot, 4, 0);
+
+        for (int i = 0; i < 7; i++) {
+            lv_obj_t *rparent = (i < 4) ? row_top : row_bot;
+            lv_obj_t *b = lv_button_create(rparent);
+            lv_obj_set_flex_grow(b, 1);
+            lv_obj_set_height(b, 32);
+            lv_obj_set_style_radius(b, 8, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_set_style_shadow_width(b, 0, 0);
+            lv_obj_add_event_cb(b, on_sleep_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)k_sleep_opts[i]);
+
+            lv_obj_t *l = lv_label_create(b);
+            lv_label_set_text(l, k_sleep_names[i]);
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+            lv_obj_center(l);
+            s_sleep_btns[i] = b;
+        }
+    } else {
+        lv_obj_set_flex_flow(sgrid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_row(sgrid, 6, 0);
+        lv_obj_set_style_pad_column(sgrid, 5, 0);
+
+        for (int i = 0; i < 7; i++) {
+            lv_obj_t *b = lv_button_create(sgrid);
+            lv_obj_set_size(b, 62, 32);
+            lv_obj_set_style_radius(b, 8, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            lv_obj_set_style_shadow_width(b, 0, 0);
+            lv_obj_add_event_cb(b, on_sleep_btn_click, LV_EVENT_CLICKED, (void *)(intptr_t)k_sleep_opts[i]);
+
+            lv_obj_t *l = lv_label_create(b);
+            lv_label_set_text(l, k_sleep_names[i]);
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+            lv_obj_center(l);
+            s_sleep_btns[i] = b;
+        }
     }
     update_sleep_highlights(app_config_get_sleep_sec());
 }
 
-static void build_plugs_subpage(lv_obj_t *p)
+static void build_plugs_subpage(lv_obj_t *p, bool landscape)
 {
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *left = p;
+    lv_obj_t *right = p;
+    if (landscape) {
+        lv_obj_set_flex_flow(p, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(p, 8, 0);
+        left = make_col_container(p, 1);
+        right = make_col_container(p, 1);
+    }
+
     /* Node 1 Info */
-    lv_obj_t *c1 = lv_obj_create(p);
+    lv_obj_t *c1 = lv_obj_create(left);
     ui_style_card(c1);
     lv_obj_set_width(c1, LV_PCT(100));
     lv_obj_set_height(c1, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c1, 12, 0);
+    if (landscape) lv_obj_set_flex_grow(c1, 1);
+    lv_obj_set_style_pad_hor(c1, 10, 0);
+    lv_obj_set_style_pad_ver(c1, 8, 0);
     lv_obj_set_flex_flow(c1, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(c1, 4, 0);
     lv_obj_remove_flag(c1, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *t1 = lv_label_create(c1);
-    lv_label_set_text(t1, "Node 1: Mac Pro (1-Way ON Only)");
+    lv_obj_set_width(t1, LV_PCT(100));
+    lv_label_set_long_mode(t1, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(t1, landscape ? "Node 1: Mac Pro\n(ON Only)" : "Node 1: Mac Pro (ON Only)");
     lv_obj_set_style_text_font(t1, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(t1, UI_COL_AMBER, 0);
 
     s_plug1_info_lbl = lv_label_create(c1);
+    lv_obj_set_width(s_plug1_info_lbl, LV_PCT(100));
+    lv_label_set_long_mode(s_plug1_info_lbl, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_plug1_info_lbl, "--");
     lv_obj_set_style_text_font(s_plug1_info_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_plug1_info_lbl, UI_COL_TEXT_DIM, 0);
 
     /* Node 2 Info */
-    lv_obj_t *c2 = lv_obj_create(p);
+    lv_obj_t *c2 = lv_obj_create(left);
     ui_style_card(c2);
     lv_obj_set_width(c2, LV_PCT(100));
     lv_obj_set_height(c2, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c2, 12, 0);
+    if (landscape) lv_obj_set_flex_grow(c2, 1);
+    lv_obj_set_style_pad_hor(c2, 10, 0);
+    lv_obj_set_style_pad_ver(c2, 8, 0);
     lv_obj_set_flex_flow(c2, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(c2, 4, 0);
     lv_obj_remove_flag(c2, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *t2 = lv_label_create(c2);
-    lv_label_set_text(t2, "Node 2: Circulator (ON / OFF + AC)");
+    lv_obj_set_width(t2, LV_PCT(100));
+    lv_label_set_long_mode(t2, LV_LABEL_LONG_WRAP);
+    lv_label_set_text(t2, landscape ? "Node 2: Circulator\n(ON/OFF + AC)" : "Node 2: Circulator (ON/OFF + AC)");
     lv_obj_set_style_text_font(t2, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(t2, UI_COL_TEAL, 0);
 
     s_plug2_info_lbl = lv_label_create(c2);
+    lv_obj_set_width(s_plug2_info_lbl, LV_PCT(100));
+    lv_label_set_long_mode(s_plug2_info_lbl, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_plug2_info_lbl, "--");
     lv_obj_set_style_text_font(s_plug2_info_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_plug2_info_lbl, UI_COL_TEXT_DIM, 0);
 
     /* ECHONET Lite AC IP Entry Card */
-    lv_obj_t *c3 = lv_obj_create(p);
+    lv_obj_t *c3 = lv_obj_create(right);
     ui_style_card(c3);
     lv_obj_set_width(c3, LV_PCT(100));
     lv_obj_set_height(c3, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(c3, 12, 0);
+    if (landscape) {
+        lv_obj_set_flex_grow(c3, 1);
+        lv_obj_set_flex_align(c3, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    }
+    lv_obj_set_style_pad_hor(c3, 10, 0);
+    lv_obj_set_style_pad_ver(c3, 10, 0);
     lv_obj_set_flex_flow(c3, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(c3, 8, 0);
+    lv_obj_set_style_pad_row(c3, 10, 0);
     lv_obj_remove_flag(c3, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *ac_row = lv_obj_create(c3);
@@ -1335,17 +1477,19 @@ static void build_plugs_subpage(lv_obj_t *p)
     lv_obj_set_flex_flow(ac_col, LV_FLEX_FLOW_COLUMN);
 
     lv_obj_t *act = lv_label_create(ac_col);
-    lv_label_set_text(act, "ECHONET Lite AC IP");
+    lv_obj_set_width(act, LV_PCT(100));
+    lv_label_set_text(act, landscape ? "AC IP\n(ECHONET)" : "AC IP (ECHONET)");
     lv_obj_set_style_text_font(act, lv_jp_font_16(), 0);
     lv_obj_set_style_text_color(act, UI_COL_TEXT, 0);
 
     s_ac_ip_lbl = lv_label_create(ac_col);
+    lv_obj_set_width(s_ac_ip_lbl, LV_PCT(100));
     lv_label_set_text(s_ac_ip_lbl, "Unset");
     lv_obj_set_style_text_font(s_ac_ip_lbl, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(s_ac_ip_lbl, UI_COL_ACCENT, 0);
 
     lv_obj_t *b_ed = lv_button_create(ac_row);
-    lv_obj_set_size(b_ed, 82, 36);
+    lv_obj_set_size(b_ed, 72, 36);
     lv_obj_set_style_radius(b_ed, 8, 0);
     lv_obj_set_style_bg_color(b_ed, UI_COL_ACCENT, 0);
     lv_obj_set_style_shadow_width(b_ed, 0, 0);
@@ -1357,25 +1501,45 @@ static void build_plugs_subpage(lv_obj_t *p)
     lv_obj_center(bel);
 
     s_ac_stat_lbl = lv_label_create(c3);
+    lv_obj_set_width(s_ac_stat_lbl, LV_PCT(100));
+    lv_label_set_long_mode(s_ac_stat_lbl, LV_LABEL_LONG_WRAP);
     lv_label_set_text(s_ac_stat_lbl, "Monitor: Stopped");
     lv_obj_set_style_text_font(s_ac_stat_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_ac_stat_lbl, UI_COL_TEXT_DIM, 0);
 }
 
-static void build_info_subpage(lv_obj_t *p)
+static void build_info_subpage(lv_obj_t *p, bool landscape)
 {
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+
     lv_obj_t *card = lv_obj_create(p);
     ui_style_card(card);
     lv_obj_set_width(card, LV_PCT(100));
-    lv_obj_set_height(card, LV_SIZE_CONTENT);
+    lv_obj_set_height(card, landscape ? LV_PCT(100) : LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(card, 12, 0);
+    lv_obj_set_flex_flow(card, landscape ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_column(card, 12, 0);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
 
-    s_info_lbl = lv_label_create(card);
-    lv_obj_set_width(s_info_lbl, LV_PCT(100));
-    lv_label_set_text(s_info_lbl, "Loading system info...");
-    lv_obj_set_style_text_font(s_info_lbl, lv_jp_font_16(), 0);
-    lv_obj_set_style_text_color(s_info_lbl, UI_COL_TEXT, 0);
+    s_info_left_lbl = lv_label_create(card);
+    if (landscape) {
+        lv_obj_set_flex_grow(s_info_left_lbl, 1);
+    } else {
+        lv_obj_set_width(s_info_left_lbl, LV_PCT(100));
+    }
+    lv_label_set_text(s_info_left_lbl, "Loading...");
+    lv_obj_set_style_text_font(s_info_left_lbl, lv_jp_font_16(), 0);
+    lv_obj_set_style_text_color(s_info_left_lbl, UI_COL_TEXT, 0);
+
+    if (landscape) {
+        s_info_right_lbl = lv_label_create(card);
+        lv_obj_set_flex_grow(s_info_right_lbl, 1);
+        lv_label_set_text(s_info_right_lbl, "");
+        lv_obj_set_style_text_font(s_info_right_lbl, lv_jp_font_16(), 0);
+        lv_obj_set_style_text_color(s_info_right_lbl, UI_COL_TEXT, 0);
+    } else {
+        s_info_right_lbl = NULL;
+    }
 }
 
 /* =========================================================================
@@ -1383,8 +1547,7 @@ static void build_info_subpage(lv_obj_t *p)
  * ========================================================================= */
 void ui_settings_create(lv_obj_t *parent, int w, int h)
 {
-    (void)w;
-    (void)h;
+    bool landscape = (w > h);
 
     lv_obj_set_flex_flow(parent, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(parent, 8, 0);
@@ -1394,7 +1557,7 @@ void ui_settings_create(lv_obj_t *parent, int w, int h)
     lv_obj_t *bar = lv_obj_create(parent);
     ui_style_clean_container(bar);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_height(bar, 38);
+    lv_obj_set_height(bar, 36);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(bar, 4, 0);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
@@ -1406,7 +1569,7 @@ void ui_settings_create(lv_obj_t *parent, int w, int h)
     for (int i = 0; i < SET_PAGE_COUNT; i++) {
         lv_obj_t *b = lv_button_create(bar);
         lv_obj_set_flex_grow(b, 1);
-        lv_obj_set_height(b, 36);
+        lv_obj_set_height(b, 34);
         lv_obj_set_style_radius(b, 8, 0);
         lv_obj_set_style_shadow_width(b, 0, 0);
         lv_obj_set_style_pad_all(b, 0, 0);
@@ -1421,23 +1584,23 @@ void ui_settings_create(lv_obj_t *parent, int w, int h)
         s_sub_lbls[i] = l;
     }
 
-    /* Scrollable Sub-Pages */
+    /* Non-scrolling Sub-Pages (only Wi-Fi AP list scrolls when crowded) */
     for (int i = 0; i < SET_PAGE_COUNT; i++) {
         lv_obj_t *sp = lv_obj_create(parent);
         ui_style_clean_container(sp);
         lv_obj_set_width(sp, LV_PCT(100));
         lv_obj_set_flex_grow(sp, 1);
         lv_obj_set_flex_flow(sp, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(sp, 8, 0);
-        lv_obj_set_scroll_dir(sp, LV_DIR_VER);
+        lv_obj_set_style_pad_row(sp, 6, 0);
+        lv_obj_remove_flag(sp, LV_OBJ_FLAG_SCROLLABLE);
         s_sub_pages[i] = sp;
     }
 
-    build_wifi_subpage(s_sub_pages[SET_PAGE_WIFI]);
-    build_sonos_subpage(s_sub_pages[SET_PAGE_SONOS]);
-    build_display_subpage(s_sub_pages[SET_PAGE_DISPLAY]);
-    build_plugs_subpage(s_sub_pages[SET_PAGE_PLUGS]);
-    build_info_subpage(s_sub_pages[SET_PAGE_INFO]);
+    build_wifi_subpage(s_sub_pages[SET_PAGE_WIFI], landscape);
+    build_sonos_subpage(s_sub_pages[SET_PAGE_SONOS], landscape);
+    build_display_subpage(s_sub_pages[SET_PAGE_DISPLAY], landscape);
+    build_plugs_subpage(s_sub_pages[SET_PAGE_PLUGS], landscape);
+    build_info_subpage(s_sub_pages[SET_PAGE_INFO], landscape);
 
     select_subpage(s_cur_page);
 }
@@ -1471,13 +1634,32 @@ void ui_settings_destroy(void)
     s_plug2_info_lbl = NULL;
     s_ac_ip_lbl = NULL;
     s_ac_stat_lbl = NULL;
-    s_info_lbl = NULL;
+    s_info_left_lbl = NULL;
+    s_info_right_lbl = NULL;
 }
 
 void ui_settings_open_wifi_page(void)
 {
     select_subpage(SET_PAGE_WIFI);
     s_first_boot_scan_pending = true;
+}
+
+int ui_settings_get_subpage(void)
+{
+    return (int)s_cur_page;
+}
+
+void ui_settings_set_subpage(int page)
+{
+    if (page >= 0 && page < SET_PAGE_COUNT) {
+        select_subpage((settings_subpage_t)page);
+        ui_settings_update(ui_manager_get_snapshot(), true);
+    }
+}
+
+bool ui_settings_has_modal_open(void)
+{
+    return (s_pw_modal != NULL || s_ip_modal != NULL);
 }
 
 void ui_settings_update(const app_state_snapshot_t *snap, bool force)
@@ -1566,7 +1748,7 @@ void ui_settings_update(const app_state_snapshot_t *snap, bool force)
             wifi_mgr_get_ssid(ssid, sizeof(ssid));
             if (snap->wifi_connected) {
                 lv_label_set_text_fmt(s_wifi_status_lbl,
-                                      LV_SYMBOL_WIFI " %s\nIP: %s  (%d dBm)",
+                                      LV_SYMBOL_WIFI " %s\nIP: %s\n%d dBm",
                                       ssid[0] ? ssid : "Connected", snap->ip, snap->rssi);
                 lv_obj_set_style_text_color(s_wifi_status_lbl, UI_COL_TEAL, 0);
             } else {
@@ -1616,25 +1798,32 @@ void ui_settings_update(const app_state_snapshot_t *snap, bool force)
         matter_plug_target_t t1 = {0}, t2 = {0};
         matter_controller_get_plug_target(MATTER_PLUG_NODE1_MACPRO, &t1);
         matter_controller_get_plug_target(MATTER_PLUG_NODE2_CIRCULATOR, &t2);
+        int cur_w = 320, cur_h = 480;
+        display_drv_get_res(&cur_w, &cur_h);
+        bool land = (cur_w > cur_h);
 
         if (s_plug1_info_lbl) {
             if (t1.valid) {
                 char p1buf[64];
-                snprintf(p1buf, sizeof(p1buf), "Node: 0x%" PRIX64 "  EP: %u  [OFF DISABLED]",
+                snprintf(p1buf, sizeof(p1buf),
+                         land ? "Node: 0x%" PRIX64 "  EP: %u\n[OFF DISABLED]"
+                              : "Node: 0x%" PRIX64 "  EP: %u  [OFF DISABLED]",
                          t1.node_id, (unsigned)t1.endpoint_id);
                 lv_label_set_text(s_plug1_info_lbl, p1buf);
             } else {
-                lv_label_set_text(s_plug1_info_lbl, "Unpaired (CHIP shell: matter esp target)");
+                lv_label_set_text(s_plug1_info_lbl, "Unpaired");
             }
         }
         if (s_plug2_info_lbl) {
             if (t2.valid) {
                 char p2buf[64];
-                snprintf(p2buf, sizeof(p2buf), "Node: 0x%" PRIX64 "  EP: %u  [ON / OFF]",
+                snprintf(p2buf, sizeof(p2buf),
+                         land ? "Node: 0x%" PRIX64 "  EP: %u\n[ON / OFF]"
+                              : "Node: 0x%" PRIX64 "  EP: %u  [ON / OFF]",
                          t2.node_id, (unsigned)t2.endpoint_id);
                 lv_label_set_text(s_plug2_info_lbl, p2buf);
             } else {
-                lv_label_set_text(s_plug2_info_lbl, "Unpaired (CHIP shell: matter esp target2)");
+                lv_label_set_text(s_plug2_info_lbl, "Unpaired");
             }
         }
         if (s_ac_ip_lbl) {
@@ -1642,17 +1831,19 @@ void ui_settings_update(const app_state_snapshot_t *snap, bool force)
             if (app_config_get_ac_ip(ip, sizeof(ip)) == ESP_OK && ip[0] != '\0') {
                 lv_label_set_text(s_ac_ip_lbl, ip);
             } else {
-                lv_label_set_text(s_ac_ip_lbl, "Unset (Disabled)");
+                lv_label_set_text(s_ac_ip_lbl, "Unset");
             }
         }
         if (s_ac_stat_lbl) {
             bool run = matter_controller_is_ac_monitor_running();
             int st = matter_controller_get_ac_power_state();
             const char *st_s = (st == 1) ? "ON" : (st == 0) ? "OFF" : "Unknown";
-            lv_label_set_text_fmt(s_ac_stat_lbl, "Monitor: %s  |  AC State: %s",
+            lv_label_set_text_fmt(s_ac_stat_lbl,
+                                  land ? "Monitor: %s\nAC State: %s"
+                                       : "Monitor: %s  |  AC State: %s",
                                   run ? "Running" : "Stopped", st_s);
         }
-    } else if (s_cur_page == SET_PAGE_INFO && s_info_lbl) {
+    } else if (s_cur_page == SET_PAGE_INFO && s_info_left_lbl) {
         char ssid[APP_CONFIG_SSID_MAX_LEN] = {0};
         char mac[20] = {0};
         wifi_mgr_get_ssid(ssid, sizeof(ssid));
@@ -1681,30 +1872,63 @@ void ui_settings_update(const app_state_snapshot_t *snap, bool force)
         matter_controller_get_plug_target(MATTER_PLUG_NODE1_MACPRO, &t1);
         matter_controller_get_plug_target(MATTER_PLUG_NODE2_CIRCULATOR, &t2);
 
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "Wi-Fi: %s\n"
-                 "IP: %s  RSSI: %d dBm\n"
-                 "MAC: %s\n"
-                 "Sonos: %s (%d rms)\n"
-                 "Coord: %s\n"
-                 "SRAM: %u KB free (min %u KB)\n"
-                 "PSRAM: %u KB free\n"
-                 "Artwork: %u hits / %u fetch / %u err\n"
-                 "Plugs: N1=%s  N2=%s  AC=%s\n"
-                 "Uptime: %uh %02um %02us",
-                 snap->wifi_connected ? (ssid[0] ? ssid : "OK") : "Offline",
-                 snap->ip, snap->rssi,
-                 mac,
-                 room_name, snap->room_count,
-                 coord_ip,
-                 (unsigned)int_free, (unsigned)int_min,
-                 (unsigned)ps_free,
-                 (unsigned)art_hits, (unsigned)art_fetches, (unsigned)art_errs,
-                 t1.valid ? "Paired" : "--",
-                 t2.valid ? "Paired" : "--",
-                 matter_controller_is_ac_monitor_running() ? "Run" : "Off",
-                 up_h, up_m, up_sec);
-        lv_label_set_text(s_info_lbl, buf);
+        if (s_info_right_lbl) {
+            char lbuf[256], rbuf[256];
+            snprintf(lbuf, sizeof(lbuf),
+                     "Wi-Fi: %s\n"
+                     "IP: %s\n"
+                     "RSSI: %d dBm\n"
+                     "MAC: %s\n"
+                     "Sonos: %s (%d)\n"
+                     "Coord: %s",
+                     snap->wifi_connected ? (ssid[0] ? ssid : "OK") : "Offline",
+                     snap->ip,
+                     snap->rssi,
+                     mac,
+                     room_name, snap->room_count,
+                     coord_ip);
+            snprintf(rbuf, sizeof(rbuf),
+                     "SRAM: %u / min %u KB\n"
+                     "PSRAM: %u KB free\n"
+                     "Art: %uh / %uf / %ue\n"
+                     "N1: %s  N2: %s\n"
+                     "AC: %s\n"
+                     "Up: %uh %02um %02us",
+                     (unsigned)int_free, (unsigned)int_min,
+                     (unsigned)ps_free,
+                     (unsigned)art_hits, (unsigned)art_fetches, (unsigned)art_errs,
+                     t1.valid ? "OK" : "--",
+                     t2.valid ? "OK" : "--",
+                     matter_controller_is_ac_monitor_running() ? "Run" : "Off",
+                     up_h, up_m, up_sec);
+            lv_label_set_text(s_info_left_lbl, lbuf);
+            lv_label_set_text(s_info_right_lbl, rbuf);
+        } else {
+            char buf[512];
+            snprintf(buf, sizeof(buf),
+                     "Wi-Fi: %s\n"
+                     "IP: %s  (%d dBm)\n"
+                     "MAC: %s\n"
+                     "Sonos: %s (%d rms)\n"
+                     "Coord: %s\n"
+                     "SRAM: %u KB (min %u KB)\n"
+                     "PSRAM: %u KB free\n"
+                     "Art: %u hits / %u fetch / %u err\n"
+                     "Plugs: N1=%s  N2=%s  AC=%s\n"
+                     "Up: %uh %02um %02us",
+                     snap->wifi_connected ? (ssid[0] ? ssid : "OK") : "Offline",
+                     snap->ip, snap->rssi,
+                     mac,
+                     room_name, snap->room_count,
+                     coord_ip,
+                     (unsigned)int_free, (unsigned)int_min,
+                     (unsigned)ps_free,
+                     (unsigned)art_hits, (unsigned)art_fetches, (unsigned)art_errs,
+                     t1.valid ? "OK" : "--",
+                     t2.valid ? "OK" : "--",
+                     matter_controller_is_ac_monitor_running() ? "Run" : "Off",
+                     up_h, up_m, up_sec);
+            lv_label_set_text(s_info_left_lbl, buf);
+        }
     }
 }

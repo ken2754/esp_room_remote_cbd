@@ -68,25 +68,11 @@ static inline int64_t now_ms(void)
     return esp_timer_get_time() / 1000LL;
 }
 
-static bool any_btn_holding(void)
-{
-    for (int i = 0; i < PLUG_BTN_COUNT; i++) {
-        if (s_btns[i].state == HOLD_STATE_HOLDING) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static void sync_parent_scroll_lock(void)
 {
-    if (!s_scroll_cont) {
-        return;
-    }
-    if (any_btn_holding()) {
+    /* Screen fits without scrolling in both orientations; keep container non-scrollable. */
+    if (s_scroll_cont) {
         lv_obj_remove_flag(s_scroll_cont, LV_OBJ_FLAG_SCROLLABLE);
-    } else {
-        lv_obj_add_flag(s_scroll_cont, LV_OBJ_FLAG_SCROLLABLE);
     }
 }
 
@@ -105,7 +91,7 @@ static void reset_btn_to_idle(hold_btn_t *b)
         lv_obj_set_style_bg_color(b->bar, b->fill_col, LV_PART_INDICATOR);
     }
     if (b->lbl) {
-        lv_label_set_text(b->lbl, b->enabled ? b->idle_text : "Not Paired (CHIP Shell)");
+        lv_label_set_text(b->lbl, b->enabled ? b->idle_text : "Not Paired");
         lv_obj_set_style_text_color(b->lbl, b->enabled ? UI_COL_TEXT : UI_COL_TEXT_DIM, 0);
     }
     sync_parent_scroll_lock();
@@ -280,19 +266,19 @@ static void refresh_plug_config_state(void)
                              t1.valid ? LV_OPA_COVER : LV_OPA_40, 0);
         if (s_btns[PLUG_BTN_NODE1_ON].state == HOLD_STATE_IDLE && s_btns[PLUG_BTN_NODE1_ON].lbl) {
             lv_label_set_text(s_btns[PLUG_BTN_NODE1_ON].lbl,
-                              t1.valid ? s_btns[PLUG_BTN_NODE1_ON].idle_text : "Not Paired (CHIP Shell)");
+                              t1.valid ? s_btns[PLUG_BTN_NODE1_ON].idle_text : "Not Paired");
         }
     }
     if (s_n1_status_lbl) {
         if (s_n1_feedback[0] != '\0') {
             lv_label_set_text(s_n1_status_lbl, s_n1_feedback);
         } else if (t1.valid) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "Node 0x%" PRIX64 " (EP %u) - Ready",
+            char buf[48];
+            snprintf(buf, sizeof(buf), "0x%" PRIX64 " EP%u  Ready",
                      t1.node_id, (unsigned)t1.endpoint_id);
             lv_label_set_text(s_n1_status_lbl, buf);
         } else {
-            lv_label_set_text(s_n1_status_lbl, "Not paired (use CHIP shell: matter esp target)");
+            lv_label_set_text(s_n1_status_lbl, "Unpaired");
         }
     }
 
@@ -312,12 +298,12 @@ static void refresh_plug_config_state(void)
         if (s_n2_feedback[0] != '\0') {
             lv_label_set_text(s_n2_status_lbl, s_n2_feedback);
         } else if (t2.valid) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "Node 0x%" PRIX64 " (EP %u) - Ready",
+            char buf[48];
+            snprintf(buf, sizeof(buf), "0x%" PRIX64 " EP%u  Ready",
                      t2.node_id, (unsigned)t2.endpoint_id);
             lv_label_set_text(s_n2_status_lbl, buf);
         } else {
-            lv_label_set_text(s_n2_status_lbl, "Not paired (use CHIP shell: matter esp target2)");
+            lv_label_set_text(s_n2_status_lbl, "Unpaired");
         }
     }
 
@@ -358,7 +344,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     s_btns[PLUG_BTN_NODE1_ON].id = PLUG_BTN_NODE1_ON;
     s_btns[PLUG_BTN_NODE1_ON].slot = MATTER_PLUG_NODE1_MACPRO;
     s_btns[PLUG_BTN_NODE1_ON].cmd = MATTER_PLUG_CMD_ON;
-    s_btns[PLUG_BTN_NODE1_ON].idle_text = "HOLD 1s -> POWER ON";
+    s_btns[PLUG_BTN_NODE1_ON].idle_text = "ON";
     s_btns[PLUG_BTN_NODE1_ON].fired_text = LV_SYMBOL_OK " ON Sent";
     s_btns[PLUG_BTN_NODE1_ON].idle_bg = UI_COL_TEAL_DARK;
     s_btns[PLUG_BTN_NODE1_ON].fill_col = UI_COL_TEAL;
@@ -367,7 +353,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     s_btns[PLUG_BTN_NODE2_ON].id = PLUG_BTN_NODE2_ON;
     s_btns[PLUG_BTN_NODE2_ON].slot = MATTER_PLUG_NODE2_CIRCULATOR;
     s_btns[PLUG_BTN_NODE2_ON].cmd = MATTER_PLUG_CMD_ON;
-    s_btns[PLUG_BTN_NODE2_ON].idle_text = "ON (Hold 1s)";
+    s_btns[PLUG_BTN_NODE2_ON].idle_text = "ON";
     s_btns[PLUG_BTN_NODE2_ON].fired_text = LV_SYMBOL_OK " ON Sent";
     s_btns[PLUG_BTN_NODE2_ON].idle_bg = UI_COL_TEAL_DARK;
     s_btns[PLUG_BTN_NODE2_ON].fill_col = UI_COL_TEAL;
@@ -375,7 +361,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     s_btns[PLUG_BTN_NODE2_OFF].id = PLUG_BTN_NODE2_OFF;
     s_btns[PLUG_BTN_NODE2_OFF].slot = MATTER_PLUG_NODE2_CIRCULATOR;
     s_btns[PLUG_BTN_NODE2_OFF].cmd = MATTER_PLUG_CMD_OFF;
-    s_btns[PLUG_BTN_NODE2_OFF].idle_text = "OFF (Hold 1s)";
+    s_btns[PLUG_BTN_NODE2_OFF].idle_text = "OFF";
     s_btns[PLUG_BTN_NODE2_OFF].fired_text = LV_SYMBOL_OK " OFF Sent";
     s_btns[PLUG_BTN_NODE2_OFF].idle_bg = UI_COL_CORAL_DARK;
     s_btns[PLUG_BTN_NODE2_OFF].fill_col = UI_COL_CORAL;
@@ -384,18 +370,30 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     ui_style_clean_container(s_scroll_cont);
     lv_obj_set_size(s_scroll_cont, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_pad_all(s_scroll_cont, 12, 0);
-    lv_obj_set_flex_flow(s_scroll_cont, LV_FLEX_FLOW_COLUMN);
-    /* Generous >=20px gap between Card 1 (Mac Pro) and Card 2 (Circulator) */
-    lv_obj_set_style_pad_row(s_scroll_cont, 20, 0);
-    lv_obj_set_scroll_dir(s_scroll_cont, LV_DIR_VER);
+    lv_obj_remove_flag(s_scroll_cont, LV_OBJ_FLAG_SCROLLABLE);
+
+    if (landscape) {
+        /* 2-column side-by-side layout in landscape (zero scrolling!) */
+        lv_obj_set_flex_flow(s_scroll_cont, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(s_scroll_cont, 16, 0);
+    } else {
+        /* 2-row stacked layout in portrait (zero scrolling!) */
+        lv_obj_set_flex_flow(s_scroll_cont, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(s_scroll_cont, 20, 0);
+    }
 
     /* =====================================================================
      * CARD 1 — Node 1: Mac Pro Power (ONE-WAY OFF->ON ONLY)
      * ===================================================================== */
     lv_obj_t *card1 = lv_obj_create(s_scroll_cont);
     ui_style_card(card1);
-    lv_obj_set_width(card1, LV_PCT(100));
-    lv_obj_set_height(card1, LV_SIZE_CONTENT);
+    if (landscape) {
+        lv_obj_set_height(card1, LV_PCT(100));
+        lv_obj_set_flex_grow(card1, 1);
+    } else {
+        lv_obj_set_width(card1, LV_PCT(100));
+        lv_obj_set_flex_grow(card1, 1);
+    }
     lv_obj_set_style_pad_all(card1, 14, 0);
     lv_obj_set_flex_flow(card1, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(card1, 10, 0);
@@ -409,7 +407,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     lv_obj_set_flex_align(c1_hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *c1_title = lv_label_create(c1_hdr);
-    lv_label_set_text(c1_title, LV_SYMBOL_POWER " Mac Pro (Node 1)");
+    lv_label_set_text(c1_title, LV_SYMBOL_POWER " Mac Pro");
     lv_obj_set_style_text_font(c1_title, lv_jp_font_20(), 0);
     lv_obj_set_style_text_color(c1_title, UI_COL_TEXT, 0);
 
@@ -430,19 +428,14 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     lv_obj_center(badge1_lbl);
 
     /* Single ON-only Hold Button (NO OFF / NO TOGGLE anywhere!) */
-    create_hold_button(card1, &s_btns[PLUG_BTN_NODE1_ON], landscape ? 62 : 72);
+    create_hold_button(card1, &s_btns[PLUG_BTN_NODE1_ON], landscape ? 88 : 96);
     lv_obj_set_width(s_btns[PLUG_BTN_NODE1_ON].btn, LV_PCT(100));
-
-    lv_obj_t *c1_note = lv_label_create(card1);
-    lv_obj_set_width(c1_note, LV_PCT(100));
-    lv_label_set_text(c1_note, "誤操作防止: 1秒以上長押し / OFF操作不可");
-    lv_obj_set_style_text_font(c1_note, lv_jp_font_16(), 0);
-    lv_obj_set_style_text_color(c1_note, UI_COL_AMBER, 0);
+    lv_obj_set_flex_grow(s_btns[PLUG_BTN_NODE1_ON].btn, 1);
 
     s_n1_status_lbl = lv_label_create(card1);
     lv_obj_set_width(s_n1_status_lbl, LV_PCT(100));
     lv_label_set_text(s_n1_status_lbl, "");
-    lv_obj_set_style_text_font(s_n1_status_lbl, lv_jp_font_16(), 0);
+    lv_obj_set_style_text_font(s_n1_status_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_n1_status_lbl, UI_COL_TEXT_DIM, 0);
 
     /* =====================================================================
@@ -450,8 +443,13 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
      * ===================================================================== */
     lv_obj_t *card2 = lv_obj_create(s_scroll_cont);
     ui_style_card(card2);
-    lv_obj_set_width(card2, LV_PCT(100));
-    lv_obj_set_height(card2, LV_SIZE_CONTENT);
+    if (landscape) {
+        lv_obj_set_height(card2, LV_PCT(100));
+        lv_obj_set_flex_grow(card2, 1);
+    } else {
+        lv_obj_set_width(card2, LV_PCT(100));
+        lv_obj_set_flex_grow(card2, 1);
+    }
     lv_obj_set_style_pad_all(card2, 14, 0);
     lv_obj_set_flex_flow(card2, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(card2, 10, 0);
@@ -465,7 +463,7 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     lv_obj_set_flex_align(c2_hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *c2_title = lv_label_create(c2_hdr);
-    lv_label_set_text(c2_title, LV_SYMBOL_REFRESH " Circulator (Node 2)");
+    lv_label_set_text(c2_title, LV_SYMBOL_REFRESH " Circulator");
     lv_obj_set_style_text_font(c2_title, lv_jp_font_20(), 0);
     lv_obj_set_style_text_color(c2_title, UI_COL_TEXT, 0);
 
@@ -483,32 +481,40 @@ void ui_plugs_create(lv_obj_t *parent, int w, int h)
     lv_obj_set_style_text_color(s_n2_ac_lbl, UI_COL_ACCENT, 0);
     lv_obj_center(s_n2_ac_lbl);
 
-    /* Two explicit Hold buttons side-by-side (>=16px gap) */
+    /* Two explicit Hold buttons (stacked in narrow landscape column, side-by-side in portrait) */
     lv_obj_t *c2_row = lv_obj_create(card2);
     ui_style_clean_container(c2_row);
     lv_obj_set_width(c2_row, LV_PCT(100));
-    lv_obj_set_height(c2_row, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(c2_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(c2_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(c2_row, 16, 0);
+    lv_obj_set_flex_grow(c2_row, 1);
+    if (landscape) {
+        lv_obj_set_flex_flow(c2_row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(c2_row, 12, 0);
+    } else {
+        lv_obj_set_flex_flow(c2_row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(c2_row, 16, 0);
+    }
     lv_obj_remove_flag(c2_row, LV_OBJ_FLAG_SCROLLABLE);
 
-    create_hold_button(c2_row, &s_btns[PLUG_BTN_NODE2_ON], landscape ? 62 : 72);
+    create_hold_button(c2_row, &s_btns[PLUG_BTN_NODE2_ON], 56);
     lv_obj_set_flex_grow(s_btns[PLUG_BTN_NODE2_ON].btn, 1);
+    if (landscape) {
+        lv_obj_set_width(s_btns[PLUG_BTN_NODE2_ON].btn, LV_PCT(100));
+    } else {
+        lv_obj_set_height(s_btns[PLUG_BTN_NODE2_ON].btn, LV_PCT(100));
+    }
 
-    create_hold_button(c2_row, &s_btns[PLUG_BTN_NODE2_OFF], landscape ? 62 : 72);
+    create_hold_button(c2_row, &s_btns[PLUG_BTN_NODE2_OFF], 56);
     lv_obj_set_flex_grow(s_btns[PLUG_BTN_NODE2_OFF].btn, 1);
-
-    lv_obj_t *c2_note = lv_label_create(card2);
-    lv_obj_set_width(c2_note, LV_PCT(100));
-    lv_label_set_text(c2_note, "誤操作防止: ON / OFF とも1秒以上長押し");
-    lv_obj_set_style_text_font(c2_note, lv_jp_font_16(), 0);
-    lv_obj_set_style_text_color(c2_note, UI_COL_TEXT_DIM, 0);
+    if (landscape) {
+        lv_obj_set_width(s_btns[PLUG_BTN_NODE2_OFF].btn, LV_PCT(100));
+    } else {
+        lv_obj_set_height(s_btns[PLUG_BTN_NODE2_OFF].btn, LV_PCT(100));
+    }
 
     s_n2_status_lbl = lv_label_create(card2);
     lv_obj_set_width(s_n2_status_lbl, LV_PCT(100));
     lv_label_set_text(s_n2_status_lbl, "");
-    lv_obj_set_style_text_font(s_n2_status_lbl, lv_jp_font_16(), 0);
+    lv_obj_set_style_text_font(s_n2_status_lbl, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_n2_status_lbl, UI_COL_TEXT_DIM, 0);
 
     refresh_plug_config_state();
@@ -523,6 +529,21 @@ void ui_plugs_cancel_holds(void)
         }
     }
     sync_parent_scroll_lock();
+}
+
+bool ui_plugs_is_point_on_hold_btn(int x, int y)
+{
+    for (int i = 0; i < PLUG_BTN_COUNT; i++) {
+        if (!s_btns[i].btn) {
+            continue;
+        }
+        lv_area_t a;
+        lv_obj_get_coords(s_btns[i].btn, &a);
+        if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void ui_plugs_destroy(void)

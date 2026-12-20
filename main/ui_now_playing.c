@@ -138,6 +138,7 @@ static void on_art_tap(lv_event_t *e)
     }
     s_ambient_manual = !s_ambient_manual;
     apply_visibility_mode();
+    ui_manager_set_nav_visible(!s_ambient_manual);
 }
 
 static void on_shuffle_click(lv_event_t *e)
