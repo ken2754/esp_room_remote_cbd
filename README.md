@@ -9,7 +9,7 @@ ESP-IDF + ESP-Matter + LVGL v9 touch firmware for the **LCDWIKI ES3C40P** (4.0" 
 - **Standalone On-Device Touch Settings**: Built-in Wi-Fi AP scanner, on-screen password keyboard with live connect & rollback (no phone/PC required), Sonos settings, 4-way screen rotation (`0°/90°/180°/270°`), PWM brightness & playback-dim controls, AC IPv4 numeric keypad, system diagnostics, and an optional on-demand SoftAP portal (`RoomRemote-Setup`, `192.168.4.1`).
 - **Dual Matter Smart Plug Control with Strict Safety Guards**:
   - **Node 1 — Mac Pro Power**: **Strictly OFF → ON one-way only** (enforced across 4 independent layers; OFF/Toggle impossible from UI, controller, Matter dispatch, or CHIP shell).
-  - **Node 2 — Circulator**: **Bidirectional ON / OFF**, plus optional **ECHONET Lite** Home AC (`0x013001`, UDP `3610`) power-state linkage.
+  - **Node 2 — Circulator**: **Bidirectional ON / OFF**, plus optional **ECHONET Lite** Home AC (`0x013001`, UDP `3610`) linkage triggered **only on confirmed state transitions (`OFF↔ON`, 3 consecutive polls)** — initial boot sync updates the badge only without sending a command.
   - **Accidental-Press Prevention**: Every plug button requires a **continuous hold ≥ 1.0 s (`1000 ms`)**; taps/holds `< 1.0 s` or slide-outs are silently ignored.
 - **4bpp Anti-Aliased Japanese Font Pack**: XIP flash-mapped `EPDF v2` (`Noto Sans CJK JP` 16px / 20px / 26px Bold) stored in a dedicated `4 MB` `fonts` partition with Montserrat fallback for `LV_SYMBOL_*` icons.
 

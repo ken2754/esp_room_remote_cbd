@@ -173,20 +173,17 @@ static void on_ac_state_changed(echonet_ac_state_t prev_state,
                                 void *user_ctx)
 {
     (void)user_ctx;
-    bool is_initial_sync = (prev_state == ECHONET_AC_STATE_UNKNOWN);
-    ESP_LOGI(TAG, "Confirmed AC %s: %s -> %s (linked exclusively to Node 2: Circulator)",
-             is_initial_sync ? "initial state sync" : "transition",
+    ESP_LOGI(TAG, "Confirmed AC transition: %s -> %s (linked exclusively to Node 2: Circulator)",
              echonet_ac_state_to_str(prev_state),
              echonet_ac_state_to_str(new_state));
 
-    if (new_state == ECHONET_AC_STATE_ON &&
-        (prev_state == ECHONET_AC_STATE_OFF || prev_state == ECHONET_AC_STATE_UNKNOWN)) {
+    /* Only act on real confirmed transitions (OFF<->ON), never initial UNKNOWN sync */
+    if (new_state == ECHONET_AC_STATE_ON && prev_state == ECHONET_AC_STATE_OFF) {
         esp_err_t err = matter_controller_send_plug_cmd(MATTER_PLUG_NODE2_CIRCULATOR, MATTER_PLUG_CMD_ON);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Failed to command Node 2 (Circulator) ON: %s", esp_err_to_name(err));
         }
-    } else if (new_state == ECHONET_AC_STATE_OFF &&
-               (prev_state == ECHONET_AC_STATE_ON || prev_state == ECHONET_AC_STATE_UNKNOWN)) {
+    } else if (new_state == ECHONET_AC_STATE_OFF && prev_state == ECHONET_AC_STATE_ON) {
         esp_err_t err = matter_controller_send_plug_cmd(MATTER_PLUG_NODE2_CIRCULATOR, MATTER_PLUG_CMD_OFF);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Failed to command Node 2 (Circulator) OFF: %s", esp_err_to_name(err));
@@ -210,7 +207,7 @@ void matter_controller_start_ac_monitor(void)
     cfg.ac_ip = ac_ip;
     cfg.poll_interval_sec = ECHONET_LITE_DEFAULT_POLL_INTERVAL_SEC;
     cfg.debounce_count = ECHONET_LITE_DEFAULT_DEBOUNCE_COUNT;
-    cfg.notify_initial_state = true;
+    cfg.notify_initial_state = false;
     cfg.callback = on_ac_state_changed;
     cfg.user_ctx = nullptr;
 
