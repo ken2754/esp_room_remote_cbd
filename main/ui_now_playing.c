@@ -214,6 +214,13 @@ static void apply_visibility_mode(void)
         if (minimal) lv_obj_remove_flag(s_dim_overlay, LV_OBJ_FLAG_HIDDEN);
         else         lv_obj_add_flag(s_dim_overlay, LV_OBJ_FLAG_HIDDEN);
     }
+    /* Pause scroll animation on the hidden title label so only one scroll anim ticks */
+    if (s_title_lbl) {
+        lv_label_set_long_mode(s_title_lbl, minimal ? LV_LABEL_LONG_CLIP : LV_LABEL_LONG_SCROLL_CIRCULAR);
+    }
+    if (s_dim_title_lbl) {
+        lv_label_set_long_mode(s_dim_title_lbl, minimal ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_CLIP);
+    }
 }
 
 /* =========================================================================

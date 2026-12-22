@@ -11,6 +11,27 @@ static const char *TAG = "lv_jp_font";
 #define EPDF_VERSION_V2     2
 #define EPDF_MAX_FONTS      3
 
+/* Per-font O(1) direct-mapped glyph + 4bpp bitmap cache (lives in PSRAM .extram_bss
+ * via linker.lf: 3 fonts * 256 slots * 528 B = ~405 KB PSRAM, 0 B internal SRAM).
+ * Eliminates Flash XIP binary search & cache misses during scrolling. */
+#define GLYPH_CACHE_SLOTS       256U
+#define GLYPH_CACHE_MASK        (GLYPH_CACHE_SLOTS - 1U)
+#define GLYPH_MAX_RAW_BYTES     512U
+
+typedef struct {
+    uint32_t codepoint;
+    uint32_t gid;
+    uint8_t  adv_w;
+    uint8_t  box_w;
+    uint8_t  box_h;
+    int8_t   ofs_x;
+    int8_t   ofs_y;
+    uint8_t  stride;
+    uint8_t  valid;
+    uint8_t  has_bitmap;
+    uint8_t  raw_bitmap[GLYPH_MAX_RAW_BYTES];
+} glyph_cache_entry_t;
+
 typedef struct __attribute__((packed)) {
     char     magic[4];
     uint16_t version;
@@ -42,11 +63,12 @@ typedef struct __attribute__((packed)) {
 } epdf_glyph_t;
 
 typedef struct {
-    const epdf_glyph_t *glyphs;
-    uint32_t            glyph_count;
-    const uint8_t      *bitmap_base;
-    uint32_t            bitmap_size;
-    bool                valid;
+    const epdf_glyph_t  *glyphs;
+    uint32_t             glyph_count;
+    const uint8_t       *bitmap_base;
+    uint32_t             bitmap_size;
+    glyph_cache_entry_t *cache;
+    bool                 valid;
 } epdf_font_dsc_t;
 
 static const uint8_t s_opa4_table[16] = {
@@ -62,11 +84,21 @@ static epdf_font_dsc_t s_dsc_16;
 static epdf_font_dsc_t s_dsc_20;
 static epdf_font_dsc_t s_dsc_26;
 
+/* Direct-mapped PSRAM glyph caches (placed in .extram_bss by linker.lf) */
+static glyph_cache_entry_t s_cache_16[GLYPH_CACHE_SLOTS];
+static glyph_cache_entry_t s_cache_20[GLYPH_CACHE_SLOTS];
+static glyph_cache_entry_t s_cache_26[GLYPH_CACHE_SLOTS];
+
 static lv_font_t s_font_16;
 static lv_font_t s_font_20;
 static lv_font_t s_font_26;
 
 static bool s_initialized = false;
+
+static inline uint32_t glyph_cache_hash(uint32_t cp)
+{
+    return ((cp * 2654435761U) >> 24) & GLYPH_CACHE_MASK;
+}
 
 static int32_t find_glyph_index(const epdf_font_dsc_t *fdsc, uint32_t codepoint)
 {
@@ -92,6 +124,7 @@ static int32_t find_glyph_index(const epdf_font_dsc_t *fdsc, uint32_t codepoint)
 }
 
 #define GID_FALLBACK_20_BIT 0x80000000U
+#define GID_CACHED_BIT      0x40000000U
 
 static bool epdf_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_out,
                                uint32_t letter, uint32_t letter_next)
@@ -109,14 +142,32 @@ static bool epdf_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_o
     bool is_tab = (letter == '\t');
     uint32_t query = is_tab ? ' ' : letter;
 
+    /* 1. O(1) PSRAM direct-mapped cache lookup (zero Flash XIP reads on hit) */
+    uint32_t slot = glyph_cache_hash(query);
+    glyph_cache_entry_t *ce = fdsc->cache ? &fdsc->cache[slot] : NULL;
+    if (ce && ce->valid && ce->codepoint == query) {
+        dsc_out->adv_w = is_tab ? (uint16_t)(ce->adv_w * 2U) : (uint16_t)ce->adv_w;
+        dsc_out->box_w = ce->box_w;
+        dsc_out->box_h = ce->box_h;
+        dsc_out->ofs_x = ce->ofs_x;
+        dsc_out->ofs_y = ce->ofs_y;
+        dsc_out->stride = ce->stride;
+        dsc_out->format = LV_FONT_GLYPH_FORMAT_A4;
+        dsc_out->gid.index = ce->has_bitmap ? (GID_CACHED_BIT | slot) : ce->gid;
+        dsc_out->is_placeholder = 0;
+        return true;
+    }
+
+    /* 2. Cache miss -> binary search XIP Flash partition */
+    const epdf_font_dsc_t *src_fdsc = fdsc;
     uint32_t gid_flags = 0;
-    int32_t idx = find_glyph_index(fdsc, query);
+    int32_t idx = find_glyph_index(src_fdsc, query);
     if (idx < 0 && font == &s_font_26 && s_dsc_20.valid &&
         !(query >= 0xE000U && query <= 0xF8FFU)) {
         /* Rare JIS Level 2 kanji in 26px bold falls back cleanly to 20px full JIS set */
         idx = find_glyph_index(&s_dsc_20, query);
         if (idx >= 0) {
-            fdsc = &s_dsc_20;
+            src_fdsc = &s_dsc_20;
             gid_flags = GID_FALLBACK_20_BIT;
         }
     }
@@ -124,7 +175,31 @@ static bool epdf_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_o
         return false;
     }
 
-    const epdf_glyph_t *g = &fdsc->glyphs[idx];
+    const epdf_glyph_t *g = &src_fdsc->glyphs[idx];
+    uint32_t raw_gid = gid_flags | ((uint32_t)idx + 1U);
+    bool cached_bmp = false;
+
+    if (ce) {
+        ce->codepoint = query;
+        ce->gid = raw_gid;
+        ce->adv_w = g->adv_w;
+        ce->box_w = g->box_w;
+        ce->box_h = g->box_h;
+        ce->ofs_x = g->ofs_x;
+        ce->ofs_y = g->ofs_y;
+        ce->stride = g->stride;
+        ce->has_bitmap = 0;
+
+        uint32_t req_bytes = (uint32_t)g->stride * (uint32_t)g->box_h;
+        if (req_bytes > 0 && req_bytes <= GLYPH_MAX_RAW_BYTES &&
+            g->bitmap_offset + req_bytes <= src_fdsc->bitmap_size) {
+            memcpy(ce->raw_bitmap, src_fdsc->bitmap_base + g->bitmap_offset, req_bytes);
+            ce->has_bitmap = 1;
+            cached_bmp = true;
+        }
+        ce->valid = 1;
+    }
+
     dsc_out->adv_w = is_tab ? (uint16_t)(g->adv_w * 2U) : (uint16_t)g->adv_w;
     dsc_out->box_w = g->box_w;
     dsc_out->box_h = g->box_h;
@@ -132,7 +207,7 @@ static bool epdf_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_o
     dsc_out->ofs_y = g->ofs_y;
     dsc_out->stride = g->stride;
     dsc_out->format = LV_FONT_GLYPH_FORMAT_A4;
-    dsc_out->gid.index = gid_flags | ((uint32_t)idx + 1U);
+    dsc_out->gid.index = cached_bmp ? (GID_CACHED_BIT | slot) : raw_gid;
     dsc_out->is_placeholder = 0;
     return true;
 }
@@ -143,31 +218,54 @@ static const void *epdf_get_glyph_bitmap(lv_font_glyph_dsc_t *g_dsc, lv_draw_buf
         return NULL;
     }
 
-    bool use_fb20 = (g_dsc->gid.index & GID_FALLBACK_20_BIT) != 0;
-    uint32_t raw_gid = g_dsc->gid.index & ~GID_FALLBACK_20_BIT;
-    if (raw_gid == 0) {
-        return NULL;
-    }
+    const uint8_t *src = NULL;
+    uint16_t box_w = 0, box_h = 0, stride_in = 0;
 
-    const epdf_font_dsc_t *fdsc = use_fb20
-        ? &s_dsc_20
-        : (const epdf_font_dsc_t *)g_dsc->resolved_font->dsc;
-    uint32_t idx = raw_gid - 1U;
-    if (!fdsc || !fdsc->valid || idx >= fdsc->glyph_count) {
-        return NULL;
-    }
+    if ((g_dsc->gid.index & GID_CACHED_BIT) != 0) {
+        /* Fast path: read 4bpp bitmap directly from PSRAM cache (zero Flash XIP reads) */
+        const epdf_font_dsc_t *fdsc = (const epdf_font_dsc_t *)g_dsc->resolved_font->dsc;
+        uint32_t slot = g_dsc->gid.index & GLYPH_CACHE_MASK;
+        if (!fdsc || !fdsc->cache) {
+            return NULL;
+        }
+        const glyph_cache_entry_t *ce = &fdsc->cache[slot];
+        if (!ce->valid || !ce->has_bitmap || ce->box_w == 0 || ce->box_h == 0 || ce->stride == 0) {
+            return NULL;
+        }
+        src = ce->raw_bitmap;
+        box_w = ce->box_w;
+        box_h = ce->box_h;
+        stride_in = ce->stride;
+    } else {
+        bool use_fb20 = (g_dsc->gid.index & GID_FALLBACK_20_BIT) != 0;
+        uint32_t raw_gid = g_dsc->gid.index & ~(GID_FALLBACK_20_BIT | GID_CACHED_BIT);
+        if (raw_gid == 0) {
+            return NULL;
+        }
 
-    const epdf_glyph_t *g = &fdsc->glyphs[idx];
-    if (g->box_w == 0 || g->box_h == 0 || g->stride == 0) {
-        return NULL;
-    }
+        const epdf_font_dsc_t *fdsc = use_fb20
+            ? &s_dsc_20
+            : (const epdf_font_dsc_t *)g_dsc->resolved_font->dsc;
+        uint32_t idx = raw_gid - 1U;
+        if (!fdsc || !fdsc->valid || idx >= fdsc->glyph_count) {
+            return NULL;
+        }
 
-    uint32_t req_bytes = (uint32_t)g->stride * (uint32_t)g->box_h;
-    if (g->bitmap_offset + req_bytes > fdsc->bitmap_size) {
-        return NULL;
-    }
+        const epdf_glyph_t *g = &fdsc->glyphs[idx];
+        if (g->box_w == 0 || g->box_h == 0 || g->stride == 0) {
+            return NULL;
+        }
 
-    const uint8_t *src = fdsc->bitmap_base + g->bitmap_offset;
+        uint32_t req_bytes = (uint32_t)g->stride * (uint32_t)g->box_h;
+        if (g->bitmap_offset + req_bytes > fdsc->bitmap_size) {
+            return NULL;
+        }
+
+        src = fdsc->bitmap_base + g->bitmap_offset;
+        box_w = g->box_w;
+        box_h = g->box_h;
+        stride_in = g->stride;
+    }
 
     if (g_dsc->req_raw_bitmap) {
         return src;
@@ -178,17 +276,17 @@ static const void *epdf_get_glyph_bitmap(lv_font_glyph_dsc_t *g_dsc, lv_draw_buf
     }
 
     uint8_t *dst_row = (uint8_t *)draw_buf->data;
-    uint32_t stride_out = lv_draw_buf_width_to_stride(g->box_w, LV_COLOR_FORMAT_A8);
+    uint32_t stride_out = lv_draw_buf_width_to_stride(box_w, LV_COLOR_FORMAT_A8);
 
-    for (uint16_t y = 0; y < g->box_h; y++) {
-        const uint8_t *src_row = src + (uint32_t)y * g->stride;
+    for (uint16_t y = 0; y < box_h; y++) {
+        const uint8_t *src_row = src + (uint32_t)y * stride_in;
         uint16_t x = 0;
-        for (; x + 1 < g->box_w; x += 2) {
+        for (; x + 1 < box_w; x += 2) {
             uint8_t packed = src_row[x >> 1];
             dst_row[x]     = s_opa4_table[packed >> 4];
             dst_row[x + 1] = s_opa4_table[packed & 0x0F];
         }
-        if (x < g->box_w) {
+        if (x < box_w) {
             uint8_t packed = src_row[x >> 1];
             dst_row[x] = s_opa4_table[packed >> 4];
         }
@@ -200,13 +298,16 @@ static const void *epdf_get_glyph_bitmap(lv_font_glyph_dsc_t *g_dsc, lv_draw_buf
 }
 
 static void init_lv_font_slot(lv_font_t *font, epdf_font_dsc_t *dsc,
+                              glyph_cache_entry_t *cache,
                               const epdf_font_entry_t *entry,
                               const lv_font_t *fallback)
 {
+    memset(cache, 0, GLYPH_CACHE_SLOTS * sizeof(glyph_cache_entry_t));
     dsc->glyphs = (const epdf_glyph_t *)(s_mmap_base + entry->glyphs_offset);
     dsc->glyph_count = entry->glyph_count;
     dsc->bitmap_base = s_mmap_base + entry->bitmap_offset;
     dsc->bitmap_size = entry->bitmap_size;
+    dsc->cache = cache;
     dsc->valid = true;
 
     memset(font, 0, sizeof(*font));
@@ -285,13 +386,13 @@ esp_err_t lv_jp_font_init(void)
         }
 
         if (strncmp(e->name, "jp_16_reg", 16) == 0) {
-            init_lv_font_slot(&s_font_16, &s_dsc_16, e, &lv_font_montserrat_16);
+            init_lv_font_slot(&s_font_16, &s_dsc_16, s_cache_16, e, &lv_font_montserrat_16);
             loaded++;
         } else if (strncmp(e->name, "jp_20_reg", 16) == 0) {
-            init_lv_font_slot(&s_font_20, &s_dsc_20, e, &lv_font_montserrat_20);
+            init_lv_font_slot(&s_font_20, &s_dsc_20, s_cache_20, e, &lv_font_montserrat_20);
             loaded++;
         } else if (strncmp(e->name, "jp_26_bold", 16) == 0) {
-            init_lv_font_slot(&s_font_26, &s_dsc_26, e, &lv_font_montserrat_24);
+            init_lv_font_slot(&s_font_26, &s_dsc_26, s_cache_26, e, &lv_font_montserrat_24);
             loaded++;
         }
 
