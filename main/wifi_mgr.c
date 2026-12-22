@@ -368,6 +368,7 @@ esp_err_t wifi_mgr_init(void)
             portEXIT_CRITICAL(&s_lock);
             xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
             ESP_LOGI(TAG, "Wi-Fi already connected, IP: %s", ip_buf);
+            start_sntp_once();
         } else {
             wifi_ap_record_t ap_info;
             if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
