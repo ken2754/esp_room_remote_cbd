@@ -82,6 +82,7 @@ void ui_now_playing_destroy(void);
 void ui_now_playing_update(const app_state_snapshot_t *snap, bool force);
 void ui_now_playing_set_dim_mode(bool dim);
 void ui_now_playing_refresh_artwork(bool force);
+void ui_now_playing_update_clock(void);
 
 /* =========================================================================
  * Screen 2: Sonos Favorites (ui_favorites.c)

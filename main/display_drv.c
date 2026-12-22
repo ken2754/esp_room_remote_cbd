@@ -28,7 +28,11 @@ static const char *TAG = "display_drv";
 #define BL_FADE_STEP_MS     20
 #define BL_FADE_STEP_PCT    4
 
-#define LCD_DRAW_BUF_LINES  20
+/* Single 48-line internal DMA draw buffer (320*48 = 15,360 px = 30.7 KB):
+ * Fits an entire 34px-tall jp_26_bold scrolling title line in ONE atomic SPI DMA
+ * burst in both Portrait (292x34=9,928px) and Landscape (448x34=15,232px),
+ * eliminating horizontal upper/lower character tearing while saving SRAM vs 2x36. */
+#define LCD_DRAW_BUF_LINES  48
 #define LCD_DRAW_BUF_PIXELS (BOARD_LCD_NATIVE_W * LCD_DRAW_BUF_LINES)
 
 static portMUX_TYPE s_drv_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -322,18 +326,18 @@ esp_err_t display_drv_init(uint8_t rotation)
     };
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_ft5x06(tp_io_handle, &tp_cfg, &s_touch_handle));
 
-    /* 5. LVGL v9 Port (pinned to Core 0, internal DMA double-buffer = 51.2 KB) */
+    /* 5. LVGL v9 Port (pinned to Core 1 so Wi-Fi/BLE/Matter IRQs on Core 0 don't stutter scroll) */
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     lvgl_cfg.task_stack = 8192;
     lvgl_cfg.task_priority = 4;
-    lvgl_cfg.task_affinity = 0;
+    lvgl_cfg.task_affinity = 1;
     ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
 
     const lvgl_port_display_cfg_t disp_cfg = {
         .io_handle = s_lcd_io,
         .panel_handle = s_lcd_panel,
         .buffer_size = LCD_DRAW_BUF_PIXELS,
-        .double_buffer = true,
+        .double_buffer = false,
         .hres = BOARD_LCD_NATIVE_W,
         .vres = BOARD_LCD_NATIVE_H,
         .monochrome = false,

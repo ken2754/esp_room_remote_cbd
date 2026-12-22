@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
@@ -11,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 
@@ -87,6 +89,40 @@ static void reconnect_timer_cb(void *arg)
     if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) {
         ESP_LOGW(TAG, "esp_wifi_connect returned %s", esp_err_to_name(err));
     }
+}
+
+static bool s_sntp_started = false;
+
+static void on_sntp_synced(struct timeval *tv)
+{
+    (void)tv;
+    time_t now = 0;
+    struct tm tm_now;
+    time(&now);
+    localtime_r(&now, &tm_now);
+    char buf[40];
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %Z", &tm_now);
+    ESP_LOGI(TAG, "SNTP time synced: %s", buf);
+}
+
+static void start_sntp_once(void)
+{
+    if (s_sntp_started) {
+        if (time(NULL) < 1577836800LL) {
+            esp_sntp_restart();
+        }
+        return;
+    }
+    s_sntp_started = true;
+    setenv("TZ", "JST-9", 1);
+    tzset();
+    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, "ntp.nict.jp");
+    esp_sntp_setservername(1, "time.google.com");
+    esp_sntp_setservername(2, "pool.ntp.org");
+    esp_sntp_set_time_sync_notification_cb(on_sntp_synced);
+    esp_sntp_init();
+    ESP_LOGI(TAG, "SNTP started (TZ=JST-9, ntp.nict.jp / time.google.com / pool.ntp.org)");
 }
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
@@ -183,6 +219,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
         }
 
         ESP_LOGI(TAG, "Got IP: %s (SSID='%s')", ip_buf, s_cur_ssid);
+        start_sntp_once();
         if (s_wifi_events) {
             xEventGroupClearBits(s_wifi_events, WIFI_AUTH_FAIL_BIT | WIFI_CONN_FAIL_BIT);
             xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);

@@ -656,6 +656,9 @@ static void ui_sync_timer_cb(lv_timer_t *timer)
         if (state_changed) {
             ui_now_playing_update(&s_snap, false);
         }
+        if ((s_tick_counter % 10U) == 0U) {
+            ui_now_playing_update_clock();
+        }
     } else if (s_active_tab == UI_TAB_FAVORITES) {
         if (state_changed) {
             ui_favorites_update(&s_snap, false);

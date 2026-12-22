@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 
@@ -18,6 +19,7 @@ static lv_image_dsc_t s_art_dsc;
 
 /* Gradients (static so LVGL pointers remain valid across redraws) */
 static lv_grad_dsc_t s_grad_top;
+static lv_grad_dsc_t s_grad_dim_top;
 static lv_grad_dsc_t s_grad_bottom;
 static lv_grad_dsc_t s_grad_dim;
 static bool s_grads_inited = false;
@@ -45,6 +47,10 @@ static lv_obj_t *s_vol_slider = NULL;
 static lv_obj_t *s_vol_lbl = NULL;
 
 /* Minimal pure-artwork overlay (used in DISP_DIM sleep & user tap-to-hide) */
+static lv_obj_t *s_dim_top_bar = NULL;
+static lv_obj_t *s_dim_date_lbl = NULL;
+static lv_obj_t *s_dim_time_lbl = NULL;
+static lv_obj_t *s_dim_ampm_lbl = NULL;
 static lv_obj_t *s_dim_overlay = NULL;
 static lv_obj_t *s_dim_title_lbl = NULL;
 static lv_obj_t *s_dim_artist_lbl = NULL;
@@ -52,11 +58,87 @@ static lv_obj_t *s_dim_artist_lbl = NULL;
 /* Cached state to minimize unnecessary redraws */
 static bool s_dim_mode = false;
 static bool s_ambient_manual = false;
+static bool s_is_landscape = false;
 static bool s_vol_dragging = false;
 static bool s_last_group_vol = false;
 static char s_cached_title[128] = {0};
 static char s_cached_artist[200] = {0};
 static char s_cached_room[80] = {0};
+static char s_cached_date[40] = {0};
+static char s_cached_time[16] = {0};
+static char s_cached_ampm[4] = {0};
+
+static void update_dim_clock_labels(bool force)
+{
+    if (!s_dim_date_lbl || !s_dim_time_lbl || !s_dim_ampm_lbl) {
+        return;
+    }
+
+    time_t now = 0;
+    struct tm tm_now;
+    time(&now);
+    localtime_r(&now, &tm_now);
+
+    /* Hide clock until SNTP has synchronized (year >= 2020) */
+    if (tm_now.tm_year + 1900 < 2020) {
+        if (force || s_cached_date[0] != '\0') {
+            s_cached_date[0] = '\0';
+            s_cached_time[0] = '\0';
+            s_cached_ampm[0] = '\0';
+            lv_label_set_text(s_dim_date_lbl, "");
+            lv_label_set_text(s_dim_time_lbl, "");
+            lv_label_set_text(s_dim_ampm_lbl, "");
+        }
+        return;
+    }
+
+    static const char *const k_weekdays_long[7] = {
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+    };
+    static const char *const k_months_long[12] = {
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    };
+    static const char *const k_weekdays_short[7] = {
+        "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
+    };
+    static const char *const k_months_short[12] = {
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    };
+
+    char date_buf[40];
+    int wday = (tm_now.tm_wday >= 0 && tm_now.tm_wday < 7) ? tm_now.tm_wday : 0;
+    int mon  = (tm_now.tm_mon >= 0 && tm_now.tm_mon < 12) ? tm_now.tm_mon : 0;
+    if (s_is_landscape) {
+        snprintf(date_buf, sizeof(date_buf), "%s, %d %s",
+                 k_weekdays_long[wday], tm_now.tm_mday, k_months_long[mon]);
+    } else {
+        snprintf(date_buf, sizeof(date_buf), "%s, %d %s",
+                 k_weekdays_short[wday], tm_now.tm_mday, k_months_short[mon]);
+    }
+
+    int h12 = tm_now.tm_hour % 12;
+    if (h12 == 0) {
+        h12 = 12;
+    }
+    char time_buf[16];
+    snprintf(time_buf, sizeof(time_buf), "%d:%02d", h12, tm_now.tm_min);
+    const char *ampm = (tm_now.tm_hour >= 12) ? "PM" : "AM";
+
+    if (force || strcmp(date_buf, s_cached_date) != 0) {
+        snprintf(s_cached_date, sizeof(s_cached_date), "%s", date_buf);
+        lv_label_set_text(s_dim_date_lbl, s_cached_date);
+    }
+    if (force || strcmp(time_buf, s_cached_time) != 0) {
+        snprintf(s_cached_time, sizeof(s_cached_time), "%s", time_buf);
+        lv_label_set_text(s_dim_time_lbl, s_cached_time);
+    }
+    if (force || strcmp(ampm, s_cached_ampm) != 0) {
+        snprintf(s_cached_ampm, sizeof(s_cached_ampm), "%s", ampm);
+        lv_label_set_text(s_dim_ampm_lbl, s_cached_ampm);
+    }
+}
 
 static void init_gradients_once(void)
 {
@@ -73,6 +155,16 @@ static void init_gradients_once(void)
     s_grad_top.stops[1].color = UI_COL_BLACK;
     s_grad_top.stops[1].opa = LV_OPA_TRANSP;
     s_grad_top.stops[1].frac = 255;
+
+    /* Artwork top clock scrim: rich dark backing behind date/time (readable over bright landscape art) */
+    s_grad_dim_top.dir = LV_GRAD_DIR_VER;
+    s_grad_dim_top.stops_count = 2;
+    s_grad_dim_top.stops[0].color = UI_COL_BLACK;
+    s_grad_dim_top.stops[0].opa = LV_OPA_90;
+    s_grad_dim_top.stops[0].frac = 128;
+    s_grad_dim_top.stops[1].color = UI_COL_BLACK;
+    s_grad_dim_top.stops[1].opa = LV_OPA_TRANSP;
+    s_grad_dim_top.stops[1].frac = 255;
 
     /* Portrait bottom control scrim: transparent -> rich dark glass */
     s_grad_bottom.dir = LV_GRAD_DIR_VER;
@@ -108,6 +200,15 @@ static void apply_visibility_mode(void)
     if (s_ctrl_panel) {
         if (minimal) lv_obj_add_flag(s_ctrl_panel, LV_OBJ_FLAG_HIDDEN);
         else         lv_obj_remove_flag(s_ctrl_panel, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_dim_top_bar) {
+        if (minimal) {
+            lv_obj_remove_flag(s_dim_top_bar, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(s_dim_top_bar);
+            update_dim_clock_labels(false);
+        } else {
+            lv_obj_add_flag(s_dim_top_bar, LV_OBJ_FLAG_HIDDEN);
+        }
     }
     if (s_dim_overlay) {
         if (minimal) lv_obj_remove_flag(s_dim_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -250,10 +351,14 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
     s_cached_title[0] = '\0';
     s_cached_artist[0] = '\0';
     s_cached_room[0] = '\0';
+    s_cached_date[0] = '\0';
+    s_cached_time[0] = '\0';
+    s_cached_ampm[0] = '\0';
     s_vol_dragging = false;
     s_ambient_manual = false;
 
     bool landscape = (w > h);
+    s_is_landscape = landscape;
 
     /* 1. Full-Screen Edge-to-Edge Album Artwork Background */
     s_bg_img = lv_image_create(parent);
@@ -330,7 +435,7 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
         lv_obj_set_size(s_tap_zone, 196, h - top_h - nav_h);
     } else {
         lv_obj_set_pos(s_tap_zone, 0, top_h);
-        lv_obj_set_size(s_tap_zone, w, 152);
+        lv_obj_set_size(s_tap_zone, w, 128);
     }
     lv_obj_add_flag(s_tap_zone, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(s_tap_zone, LV_OBJ_FLAG_SCROLLABLE);
@@ -357,17 +462,17 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
         lv_obj_set_style_pad_ver(s_ctrl_panel, 10, 0);
         lv_obj_set_flex_align(s_ctrl_panel, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     } else {
-        int panel_y = 208;
+        int panel_y = 184;
         int panel_h = h - nav_h - panel_y;
         lv_obj_set_pos(s_ctrl_panel, 0, panel_y);
         lv_obj_set_size(s_ctrl_panel, w, panel_h);
         lv_obj_set_style_bg_opa(s_ctrl_panel, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_grad(s_ctrl_panel, &s_grad_bottom, 0);
         lv_obj_set_style_pad_hor(s_ctrl_panel, 14, 0);
-        lv_obj_set_style_pad_top(s_ctrl_panel, 16, 0);
-        lv_obj_set_style_pad_bottom(s_ctrl_panel, 8, 0);
+        lv_obj_set_style_pad_top(s_ctrl_panel, 10, 0);
+        lv_obj_set_style_pad_bottom(s_ctrl_panel, 6, 0);
         lv_obj_set_flex_align(s_ctrl_panel, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(s_ctrl_panel, 8, 0);
+        lv_obj_set_style_pad_row(s_ctrl_panel, 6, 0);
     }
 
     /* Metadata Block */
@@ -382,14 +487,18 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
     s_title_lbl = lv_label_create(meta_box);
     lv_obj_set_width(s_title_lbl, LV_PCT(100));
     lv_label_set_long_mode(s_title_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_anim_duration(s_title_lbl, 12000, 0);
     lv_label_set_text(s_title_lbl, "Not Playing");
     lv_obj_set_style_text_font(s_title_lbl, lv_jp_font_26_bold(), 0);
     lv_obj_set_style_text_color(s_title_lbl, UI_COL_TEXT, 0);
     lv_obj_set_style_text_align(s_title_lbl, LV_TEXT_ALIGN_LEFT, 0);
 
+    /* Artist capped at 2 lines (jp_20 line_h=26 -> max 52px) with ellipsis to prevent title clipping */
     s_artist_lbl = lv_label_create(meta_box);
     lv_obj_set_width(s_artist_lbl, LV_PCT(100));
-    lv_label_set_long_mode(s_artist_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_height(s_artist_lbl, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(s_artist_lbl, 52, 0);
+    lv_label_set_long_mode(s_artist_lbl, LV_LABEL_LONG_DOT);
     lv_label_set_text(s_artist_lbl, "Tap Favorites or Play on Sonos");
     lv_obj_set_style_text_font(s_artist_lbl, lv_jp_font_20(), 0);
     lv_obj_set_style_text_color(s_artist_lbl, UI_COL_TEXT_DIM, 0);
@@ -462,8 +571,54 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
     lv_obj_set_style_text_color(s_vol_lbl, UI_COL_TEXT, 0);
     lv_obj_set_style_text_align(s_vol_lbl, LV_TEXT_ALIGN_RIGHT, 0);
 
-    /* 5. Pure Full-Screen Artwork Minimal Overlay (DISP_DIM & Ambient Toggle) */
-    int dim_h = landscape ? 88 : 104;
+    /* 5. Pure Full-Screen Artwork Overlays (DISP_DIM & Ambient Toggle ONLY) */
+    /* 5a. Top Date (left, artist font/size) & 12h Time (right, artist color, title font size) */
+    s_dim_top_bar = lv_obj_create(parent);
+    ui_style_clean_container(s_dim_top_bar);
+    lv_obj_set_size(s_dim_top_bar, w, 60);
+    lv_obj_align(s_dim_top_bar, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_bg_opa(s_dim_top_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_grad(s_dim_top_bar, &s_grad_dim_top, 0);
+    lv_obj_set_style_pad_hor(s_dim_top_bar, 12, 0);
+    lv_obj_set_style_pad_top(s_dim_top_bar, 4, 0);
+    lv_obj_set_style_pad_bottom(s_dim_top_bar, 12, 0);
+    lv_obj_set_flex_flow(s_dim_top_bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_dim_top_bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(s_dim_top_bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_dim_top_bar, LV_OBJ_FLAG_HIDDEN);
+
+    s_dim_date_lbl = lv_label_create(s_dim_top_bar);
+    lv_obj_set_flex_grow(s_dim_date_lbl, 1);
+    lv_obj_set_height(s_dim_date_lbl, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(s_dim_date_lbl, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(s_dim_date_lbl, "");
+    lv_obj_set_style_text_font(s_dim_date_lbl, lv_jp_font_20(), 0);
+    lv_obj_set_style_text_color(s_dim_date_lbl, UI_COL_TEXT_DIM, 0);
+    lv_obj_remove_flag(s_dim_date_lbl, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *time_box = lv_obj_create(s_dim_top_bar);
+    ui_style_clean_container(time_box);
+    lv_obj_set_size(time_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(time_box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(time_box, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(time_box, 3, 0);
+    lv_obj_remove_flag(time_box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    s_dim_time_lbl = lv_label_create(time_box);
+    lv_label_set_text(s_dim_time_lbl, "");
+    lv_obj_set_style_text_font(s_dim_time_lbl, lv_jp_font_26_bold(), 0);
+    lv_obj_set_style_text_color(s_dim_time_lbl, UI_COL_TEXT_DIM, 0);
+    lv_obj_remove_flag(s_dim_time_lbl, LV_OBJ_FLAG_CLICKABLE);
+
+    s_dim_ampm_lbl = lv_label_create(time_box);
+    lv_label_set_text(s_dim_ampm_lbl, "");
+    lv_obj_set_style_text_font(s_dim_ampm_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_dim_ampm_lbl, UI_COL_TEXT_DIM, 0);
+    lv_obj_set_style_pad_bottom(s_dim_ampm_lbl, 5, 0);
+    lv_obj_remove_flag(s_dim_ampm_lbl, LV_OBJ_FLAG_CLICKABLE);
+
+    /* 5b. Bottom Minimal Track Scrim (1-line slow scroll title + max 2-line artist) */
+    int dim_h = landscape ? 116 : 126;
     s_dim_overlay = lv_obj_create(parent);
     ui_style_clean_container(s_dim_overlay);
     lv_obj_set_size(s_dim_overlay, w, dim_h);
@@ -471,7 +626,7 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
     lv_obj_set_style_bg_opa(s_dim_overlay, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_grad(s_dim_overlay, &s_grad_dim, 0);
     lv_obj_set_style_pad_hor(s_dim_overlay, 16, 0);
-    lv_obj_set_style_pad_bottom(s_dim_overlay, 12, 0);
+    lv_obj_set_style_pad_bottom(s_dim_overlay, 10, 0);
     lv_obj_set_flex_flow(s_dim_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_dim_overlay, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_row(s_dim_overlay, 2, 0);
@@ -481,17 +636,21 @@ void ui_now_playing_create(lv_obj_t *parent, int w, int h, int nav_h)
     s_dim_title_lbl = lv_label_create(s_dim_overlay);
     lv_obj_set_width(s_dim_title_lbl, LV_PCT(100));
     lv_label_set_long_mode(s_dim_title_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_anim_duration(s_dim_title_lbl, 12000, 0);
     lv_label_set_text(s_dim_title_lbl, "");
     lv_obj_set_style_text_font(s_dim_title_lbl, lv_jp_font_26_bold(), 0);
     lv_obj_set_style_text_color(s_dim_title_lbl, UI_COL_TEXT, 0);
 
     s_dim_artist_lbl = lv_label_create(s_dim_overlay);
     lv_obj_set_width(s_dim_artist_lbl, LV_PCT(100));
+    lv_obj_set_height(s_dim_artist_lbl, LV_SIZE_CONTENT);
+    lv_obj_set_style_max_height(s_dim_artist_lbl, 52, 0);
     lv_label_set_long_mode(s_dim_artist_lbl, LV_LABEL_LONG_DOT);
     lv_label_set_text(s_dim_artist_lbl, "");
     lv_obj_set_style_text_font(s_dim_artist_lbl, lv_jp_font_20(), 0);
     lv_obj_set_style_text_color(s_dim_artist_lbl, UI_COL_TEXT_DIM, 0);
 
+    update_dim_clock_labels(true);
     apply_visibility_mode();
 }
 
@@ -516,9 +675,20 @@ void ui_now_playing_destroy(void)
     s_mute_lbl = NULL;
     s_vol_slider = NULL;
     s_vol_lbl = NULL;
+    s_dim_top_bar = NULL;
+    s_dim_date_lbl = NULL;
+    s_dim_time_lbl = NULL;
+    s_dim_ampm_lbl = NULL;
     s_dim_overlay = NULL;
     s_dim_title_lbl = NULL;
     s_dim_artist_lbl = NULL;
+}
+
+void ui_now_playing_update_clock(void)
+{
+    if (s_dim_mode || s_ambient_manual) {
+        update_dim_clock_labels(false);
+    }
 }
 
 void ui_now_playing_set_dim_mode(bool dim)
@@ -646,8 +816,19 @@ void ui_now_playing_update(const app_state_snapshot_t *snap, bool force)
 
     if (force || strcmp(title_txt, s_cached_title) != 0) {
         snprintf(s_cached_title, sizeof(s_cached_title), "%s", title_txt);
+
+        /* Compute true 15 px/sec scroll duration directly in ms (0.5 px/frame @ 30 FPS
+         * gives uniform 0-1-0-1 stepping cadence and avoids LVGL's 10s max_time cap). */
+        lv_point_t tsz;
+        lv_text_get_size(&tsz, s_cached_title, lv_jp_font_26_bold(), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        uint32_t dur_ms = (uint32_t)(((uint64_t)(tsz.x + 60) * 1000ULL) / 15ULL);
+        if (dur_ms < 4000U) {
+            dur_ms = 4000U;
+        }
+        lv_obj_set_style_anim_duration(s_title_lbl, dur_ms, 0);
         lv_label_set_text(s_title_lbl, s_cached_title);
         if (s_dim_title_lbl) {
+            lv_obj_set_style_anim_duration(s_dim_title_lbl, dur_ms, 0);
             lv_label_set_text(s_dim_title_lbl, s_cached_title);
         }
     }
